@@ -1,0 +1,37 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "HireMind API (FastAPI)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:app", "--reload", "--port", "8000"],
+      "envFile": "${workspaceFolder}/.env",
+      "jinja": true
+    },
+    {
+      "name": "Celery worker",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "celery",
+      "args": ["-A", "app.workers.celery_app", "worker", "-l", "info", "--pool=solo"],
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "name": "Celery beat (scheduler)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "celery",
+      "args": ["-A", "app.workers.celery_app", "beat", "-l", "info"],
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "name": "Load jobs now",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "scripts.refresh_now",
+      "envFile": "${workspaceFolder}/.env"
+    }
+  ]
+}

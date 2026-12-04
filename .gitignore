@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+uploads/
+models/*.txt
+eval/results/
+.DS_Store

@@ -1,0 +1,56 @@
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://hiremind:hiremind@db:5432/hiremind
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    - hf_cache:/root/.cache/huggingface   # downloaded models survive rebuilds
+    - ./models:/app/models                # trained LightGBM ranker
+    - ./uploads:/app/uploads
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_started }
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: hiremind
+      POSTGRES_PASSWORD: hiremind
+      POSTGRES_DB: hiremind
+    ports: ["127.0.0.1:5433:5432"]          # only reachable from this machine
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hiremind"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    command: sh -c "python -m scripts.init_db && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: celery -A app.workers.celery_app worker -l info --concurrency 2
+
+  beat:
+    <<: *app
+    command: celery -A app.workers.celery_app beat -l info
+
+volumes:
+  pgdata:
+  hf_cache:

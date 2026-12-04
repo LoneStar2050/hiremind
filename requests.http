@@ -1,0 +1,29 @@
+### Try the API from inside VS Code: install the "REST Client" extension, then click "Send Request".
+@base = http://localhost:8000
+@user = PASTE-USER-ID-HERE
+
+GET {{base}}/health
+
+###
+POST {{base}}/users
+Content-Type: application/json
+
+{"email": "shaswat@test.com", "name": "Shaswat"}
+
+###
+GET {{base}}/users/{{user}}/jobs?q=python backend intern
+
+###
+GET {{base}}/users/{{user}}/jobs/1/gap
+
+###
+POST {{base}}/users/{{user}}/jobs/1/fit
+Content-Type: application/json
+
+{"question": "Why am I a good fit for this job?"}
+
+###
+POST {{base}}/chat
+Content-Type: application/json
+
+{"user_id": "{{user}}", "message": "Find me remote LLM engineering internships and tell me which skills I'm missing"}

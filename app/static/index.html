@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HireMind</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1f; --muted:#6b6b6b; --accent:#2f5bea; --line:#e4e4e0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); background:var(--card); display:flex; gap:16px; align-items:center; }
+  header h1 { font-size:18px; margin:0; }
+  main { display:grid; grid-template-columns: 1fr 380px; gap:16px; padding:16px 24px; max-width:1200px; margin:auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  input, button, select { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); }
+  button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .job { border-top:1px solid var(--line); padding:12px 0; }
+  .job h3 { margin:0 0 4px; font-size:16px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; margin:2px; background:#eaf7ee; }
+  .chip.miss { background:#fdeeee; }
+  #chatlog { height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .msg { margin:6px 0; white-space:pre-wrap; }
+  .msg.user { text-align:right; color:var(--accent); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header><h1>HireMind</h1><span class="muted" id="who"></span></header>
+
+<main>
+  <section>
+    <div class="card" id="login">
+      <h2>Start</h2>
+      <div class="row"><input id="email" placeholder="you@college.edu" size="30"><button onclick="login()">Continue</button></div>
+    </div>
+
+    <div class="card hidden" id="resumeCard">
+      <h2>Your resume</h2>
+      <div class="row"><input type="file" id="resume" accept="application/pdf"><button onclick="upload()">Upload PDF</button></div>
+      <p class="muted" id="profile"></p>
+    </div>
+
+    <div class="card hidden" id="searchCard">
+      <div class="row">
+        <input id="q" placeholder="e.g. backend intern python (leave empty for recommendations)" style="flex:1">
+        <label class="muted"><input type="checkbox" id="remote"> Remote only</label>
+        <button onclick="search()">Search</button>
+      </div>
+      <div id="results"></div>
+    </div>
+  </section>
+
+  <aside class="hidden" id="chatCard">
+    <div class="card">
+      <h2>Assistant</h2>
+      <div id="chatlog"></div>
+      <div class="row"><input id="chatin" style="flex:1" placeholder="Ask anything about your job search"><button onclick="send()">Send</button></div>
+    </div>
+    <div class="card">
+      <h2>Applications</h2>
+      <div id="apps" class="muted">None yet.</div>
+    </div>
+  </aside>
+</main>
+
+<script>
+let userId = null, lastSearchId = null;
+try { userId = localStorage.getItem("hm_user"); } catch (e) {}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: opts.body instanceof FormData ? {} : {"Content-Type": "application/json"}, ...opts });
+  if (!r.ok) { const t = await r.text(); throw new Error(t); }
+  return r.json();
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function showApp() {
+  document.getElementById("login").classList.add("hidden");
+  for (const id of ["resumeCard", "searchCard", "chatCard"]) document.getElementById(id).classList.remove("hidden");
+  loadProfile(); loadApps();
+}
+async function login() {
+  const email = document.getElementById("email").value.trim();
+  if (!email) return;
+  const u = await api("/users", { method: "POST", body: JSON.stringify({ email }) });
+  userId = u.user_id;
+  try { localStorage.setItem("hm_user", userId); } catch (e) {}
+  document.getElementById("who").textContent = u.email;
+  showApp();
+}
+async function loadProfile() {
+  try {
+    const p = await api(`/users/${userId}/profile`);
+    document.getElementById("profile").textContent = "Skills: " + (p.skills || []).join(", ");
+  } catch (e) { document.getElementById("profile").textContent = "No resume yet."; }
+}
+async function upload() {
+  const f = document.getElementById("resume").files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append("file", f);
+  document.getElementById("profile").textContent = "Reading your resume...";
+  try { await api(`/users/${userId}/resume`, { method: "POST", body: fd }); loadProfile(); }
+  catch (e) { document.getElementById("profile").textContent = "Upload failed: " + e.message; }
+}
+async function search() {
+  const q = encodeURIComponent(document.getElementById("q").value);
+  const remote = document.getElementById("remote").checked;
+  const box = document.getElementById("results");
+  box.innerHTML = "<p class='muted'>Searching...</p>";
+  const res = await api(`/users/${userId}/jobs?q=${q}&remote_only=${remote}`);
+  lastSearchId = res.search_id;
+  if (!res.results.length) { box.innerHTML = `<p class='muted'>${esc(res.message || "No matches.")}</p>`; return; }
+  box.innerHTML = res.results.map(j => `
+    <div class="job">
+      <h3>${esc(j.title)} <span class="muted">#${j.job_id}</span></h3>
+      <div class="muted">${esc(j.company)} · ${esc(j.location || "")}${j.remote ? " · Remote" : ""}</div>
+      <div>${j.matched_skills.map(s => `<span class="chip">${esc(s)}</span>`).join("")}
+           ${j.missing_skills.map(s => `<span class="chip miss">${esc(s)}</span>`).join("")}</div>
+      <div class="row" style="margin-top:6px">
+        <button class="secondary" onclick="openJob(${j.job_id}, '${esc(j.url)}')">Open</button>
+        <button class="secondary" onclick="ask(${j.job_id})">Why am I a fit?</button>
+        <button class="secondary" onclick="track(${j.job_id}, 'applied')">Mark applied</button>
+      </div>
+    </div>`).join("");
+}
+async function openJob(jobId, url) {
+  api(`/users/${userId}/events`, { method: "POST", body: JSON.stringify({ job_id: jobId, search_id: lastSearchId, event: "click" }) });
+  window.open(url, "_blank", "noopener");
+}
+async function track(jobId, status) {
+  await api(`/users/${userId}/applications`, { method: "POST", body: JSON.stringify({ job_id: jobId, status }) });
+  loadApps();
+}
+async function loadApps() {
+  const apps = await api(`/users/${userId}/applications`);
+  document.getElementById("apps").innerHTML = apps.length
+    ? apps.map(a => `<div>#${a.job_id} ${esc(a.title)} · <b>${esc(a.status)}</b></div>`).join("")
+    : "None yet.";
+}
+function addMsg(text, who) {
+  const log = document.getElementById("chatlog");
+  const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text;
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+async function send(textOverride) {
+  const input = document.getElementById("chatin");
+  const message = textOverride || input.value.trim();
+  if (!message) return;
+  input.value = ""; addMsg(message, "user");
+  try {
+    const r = await api("/chat", { method: "POST", body: JSON.stringify({ user_id: userId, message }) });
+    addMsg(r.reply, "bot"); loadApps();
+  } catch (e) { addMsg("Error: " + e.message, "bot"); }
+}
+function ask(jobId) { send(`Why am I a good fit for job #${jobId}? Use my resume and cite sources.`); }
+
+if (userId) showApp();
+</script>
+</body>
+</html>

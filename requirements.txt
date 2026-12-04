@@ -1,0 +1,41 @@
+# --- web API ---
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+slowapi>=0.1.9
+httpx>=0.27
+
+# --- database ---
+sqlalchemy[asyncio]>=2.0.30
+asyncpg>=0.29
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
+pgvector>=0.3.2
+redis>=5.0
+
+# --- config / validation ---
+pydantic>=2.7
+pydantic-settings>=2.3
+
+# --- LLMs and agents ---
+langchain-core>=0.3
+langchain-openai>=0.2
+langchain-google-genai>=2.0
+langchain-text-splitters>=0.3
+langgraph>=0.2.40
+langgraph-checkpoint-postgres>=2.0
+
+# --- ML / ranking ---
+sentence-transformers>=3.0
+lightgbm>=4.3
+scikit-learn>=1.4
+numpy>=1.26
+pandas>=2.2
+
+# --- background jobs ---
+celery[redis]>=5.4
+
+# --- files ---
+pypdf>=4.2
+boto3>=1.34
+beautifulsoup4>=4.12
