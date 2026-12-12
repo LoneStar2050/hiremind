@@ -19,7 +19,11 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
     cross_encoder_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    # The cross-encoder is the slowest part of a search: its cost grows with both of these.
+    cross_encoder_max_length: int = 256   # tokens of query + job text it reads
+    rerank_candidates: int = 30           # how many retrieved jobs it scores
     ranker_path: str = "models/ranker.txt"
+    preload_models: bool = False          # load both models at API startup, not on the first search
 
     # Storage
     s3_bucket: str = ""
