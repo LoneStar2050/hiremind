@@ -7,7 +7,9 @@ The two lists are merged with Reciprocal Rank Fusion (RRF).
 Note: ts_rank_cd is a BM25-like keyword ranker, not literal BM25. For true BM25 inside Postgres,
 swap in the ParadeDB `pg_search` extension (see README, "A note on BM25").
 """
-from collections import defaultdict
+import re
+import time
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from sqlalchemy import desc, func, select, text
@@ -16,8 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.embeddings import aembed_query
 from app.models import Job
+from app.search.intent import Intent, build_filters, parse_query
 
 RRF_K = 60
+PLACES_TTL = 600  # seconds
+_places: tuple[float, dict[str, int]] | None = None
 
 
 @dataclass
@@ -29,11 +34,13 @@ class Candidate:
 
 
 async def hybrid_search(session: AsyncSession, query: str, k_each: int = 50, top_n: int = settings.rerank_candidates,
-                        remote_only: bool = False) -> list[Candidate]:
+                        remote_only: bool = False, extra_filters=()) -> list[Candidate]:
     qvec = (await aembed_query(query)).tolist()
     await session.execute(text("SET LOCAL hnsw.ef_search = 100"))  # let HNSW return up to 100 rows
+    # HNSW applies filters after picking the nearest rows; keep scanning until enough of them pass
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = 'strict_order'"))
 
-    filters = [Job.is_active.is_(True)]
+    filters = [Job.is_active.is_(True), *extra_filters]
     if remote_only:
         filters.append(Job.remote.is_(True))
 
@@ -64,3 +71,40 @@ async def hybrid_search(session: AsyncSession, query: str, k_each: int = 50, top
     jobs = {j.id: j for j in (await session.scalars(select(Job).where(Job.id.in_(ids)))).all()}
     return [Candidate(job=jobs[i], dense=dense_s.get(i, 0.0), keyword=kw_s.get(i, 0.0), rrf=fused[i])
             for i in ids if i in jobs]
+
+
+async def known_places(session: AsyncSession) -> dict[str, int]:
+    """Every part of every active job's location ("Utrecht, Nederland" -> utrecht, nederland), with job counts."""
+    global _places
+    if _places is None or time.monotonic() - _places[0] > PLACES_TTL:
+        rows = await session.scalars(select(Job.location).where(Job.is_active, Job.location.is_not(None)))
+        parts = Counter(p.strip().lower() for loc in rows for p in re.split(r"[,/|()]", loc))
+        _places = (time.monotonic(), {p: n for p, n in parts.items() if len(p) > 2 and not p.isdigit()})
+    return _places[1]
+
+
+@dataclass
+class SearchOutcome:
+    candidates: list[Candidate]
+    intent: Intent
+    dropped: list[str]  # requirements no job could meet, so they were ignored
+
+
+async def find_jobs(session: AsyncSession, query: str, top_n: int = settings.rerank_candidates,
+                    remote_only: bool = False, place: str = "") -> SearchOutcome:
+    """Hybrid search that respects level, place, remote and skills mentioned in the query.
+    If nothing matches, requirements are dropped one at a time, least important first, and reported.
+    place: a cleaned place name that also appears in the query."""
+    places = await known_places(session)
+    if place:  # certainly a place, even if no job is there
+        places = {**places, place: len(places) + 1}
+    intent = parse_query(query, places)
+    filters = build_filters(intent)
+    dropped: list[str] = []
+    while True:
+        found = await hybrid_search(session, intent.text, top_n=top_n, remote_only=remote_only,
+                                    extra_filters=filters.values())
+        if found or not filters:
+            return SearchOutcome(found, intent, dropped)
+        name, _ = filters.popitem()  # build_filters puts the least important last
+        dropped.append(name)
