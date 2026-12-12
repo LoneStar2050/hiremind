@@ -22,7 +22,12 @@ FEATURES = ["dense", "keyword", "rrf", "ce", "skill_overlap", "missing_skills", 
 @lru_cache
 def _cross_encoder():
     from sentence_transformers import CrossEncoder
-    return CrossEncoder(settings.cross_encoder_model)
+    return CrossEncoder(settings.cross_encoder_model, max_length=settings.cross_encoder_max_length)
+
+
+def warm_up() -> None:
+    """Load the cross-encoder and run it once, so the first search doesn't have to wait for it."""
+    _cross_encoder().predict([("warm up", "warm up")], show_progress_bar=False)
 
 
 _ranker = None
