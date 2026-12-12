@@ -24,7 +24,7 @@ from app.embeddings import aembed
 from app.extraction import extract_resume
 from app.llm import text_of
 from app.models import User, UserProfile
-from app.schemas import ApplicationIn, ChatIn, EventIn, FitIn, UserIn
+from app.schemas import ApplicationIn, ApplyIn, ChatIn, EventIn, FitIn, UserIn
 from app.storage import pdf_to_text, save_resume
 
 logging.basicConfig(
@@ -97,6 +97,11 @@ async def not_found_handler(_: Request, exc: services.NotFound):
     return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
+@app.exception_handler(services.MissingResume)
+async def missing_resume_handler(_: Request, exc: services.MissingResume):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
 async def require_user(user_id: uuid.UUID, session: AsyncSession) -> User:
     user = await session.get(User, user_id)
     if not user:
@@ -163,7 +168,13 @@ async def upload_resume(
         )
 
     key = await save_resume(user_id, data)
-    parsed = await extract_resume(resume_text)
+    try:
+        parsed = await extract_resume(resume_text)
+    except Exception as e:  # noqa: BLE001
+        log.exception("resume extraction failed: %s", e)
+        raise HTTPException(
+            502, "The AI couldn't read your resume right now. Check the OpenAI API key and try again."
+        )
     vec = (await aembed([f"{parsed.summary} Skills: {', '.join(parsed.skills)}"]))[0]
 
     profile = await session.get(UserProfile, user_id)
@@ -215,6 +226,56 @@ async def log_event(
         session, user_id, body.job_id, body.search_id, body.event
     )
     return {"ok": True}
+
+
+@app.get("/users/{user_id}/jobs/{job_id}")
+async def job_detail(
+    user_id: uuid.UUID, job_id: int, session: AsyncSession = Depends(get_session)
+):
+    await require_user(user_id, session)
+    return await services.job_details(session, user_id, job_id)
+
+
+@app.post("/users/{user_id}/jobs/{job_id}/apply")
+async def apply_to_job(
+    user_id: uuid.UUID,
+    job_id: int,
+    body: ApplyIn,
+    session: AsyncSession = Depends(get_session),
+):
+    """Called when the user clicks Apply: logs the apply signal, tracks the application
+    and returns the job's original listing URL (the browser opens it)."""
+    await require_user(user_id, session)
+    job = await services.job_details(session, user_id, job_id)
+    if body.search_id:
+        await services.record_event(session, user_id, job_id, body.search_id, "click")
+    status = job["application_status"]
+    if status in (None, "saved"):  # don't downgrade "interview"/"offer" back to "applied"
+        status = "applied"
+        await services.upsert_application(session, user_id, job_id, status)
+    return {"job_id": job_id, "url": job["url"], "status": status}
+
+
+@app.post("/users/{user_id}/jobs/{job_id}/tailor")
+@limiter.limit("10/minute")
+async def tailor(
+    request: Request,
+    user_id: uuid.UUID,
+    job_id: int,
+    refresh: bool = False,
+    session: AsyncSession = Depends(get_session),
+):
+    """AI (OpenAI) suggestions to tailor the user's resume to this job."""
+    await require_user(user_id, session)
+    if not (settings.openai_api_key or settings.google_api_key):
+        raise HTTPException(503, "AI is disabled: set OPENAI_API_KEY in .env")
+    try:
+        return await services.tailoring_for_job(session, user_id, job_id, refresh)
+    except (services.NotFound, services.MissingResume):
+        raise
+    except Exception as e:  # noqa: BLE001
+        log.exception("tailoring failed: %s", e)
+        raise HTTPException(502, "The AI could not generate suggestions. Please try again.")
 
 
 @app.get("/users/{user_id}/jobs/{job_id}/gap")

@@ -31,6 +31,34 @@ class JudgeScore(BaseModel):
     reason: str
 
 
+class BulletRewrite(BaseModel):
+    original: str = Field(description="A bullet or line copied from the resume, verbatim")
+    suggested: str = Field(description="Rewritten version tailored to the job: action verb, concrete impact, "
+                                       "job keywords. Must not invent facts; use [X] placeholders for numbers "
+                                       "the candidate should fill in")
+    reason: str = Field(description="One sentence: why this version is stronger for this role")
+
+
+class ResumeTailoring(BaseModel):
+    """Structured resume-tailoring advice for one job, produced by the LLM."""
+    match_score: int = Field(ge=0, le=100, description="Honest estimate of how well the resume fits the job today")
+    verdict: str = Field(description="One or two sentences summarising the fit")
+    strengths: list[str] = Field(default_factory=list,
+                                 description="What in the resume already matches the job; reference specifics")
+    gaps: list[str] = Field(default_factory=list,
+                            description="Requirements of the job that the resume does not show")
+    keywords_to_add: list[str] = Field(default_factory=list,
+                                       description="Terms from the job post the resume should include, "
+                                                   "only if the candidate genuinely has that experience")
+    bullet_rewrites: list[BulletRewrite] = Field(default_factory=list,
+                                                 description="3-5 rewrites of existing resume bullets")
+    suggested_summary: str = Field("", description="A 2-3 sentence professional summary tailored to this role, "
+                                                   "using only facts from the resume")
+    section_tips: list[str] = Field(default_factory=list,
+                                    description="Concrete changes to structure/sections: what to move up, "
+                                                "cut, add (e.g. a project that proves a missing skill)")
+
+
 # ----- API request bodies -----
 class UserIn(BaseModel):
     email: str = Field(min_length=3, max_length=255)
@@ -51,6 +79,10 @@ class ApplicationIn(BaseModel):
     job_id: int
     status: Literal["saved", "applied", "interview", "offer", "rejected"] = "saved"
     notes: str = ""
+
+
+class ApplyIn(BaseModel):
+    search_id: str | None = Field(None, max_length=32)
 
 
 class ChatIn(BaseModel):
