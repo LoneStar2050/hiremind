@@ -385,7 +385,7 @@ async function search() {
       $("results").innerHTML = `<div class="card empty"><div class="big">🔎</div>${esc(res.message || "No matches. Try a broader search.")}</div>`;
       return;
     }
-    $("resultsMeta").textContent = `${res.results.length} jobs`;
+    $("resultsMeta").textContent = `${res.results.length} jobs${res.message ? " · " + res.message : ""}`;
     res.results.forEach(j => jobsById[j.job_id] = j);
     $("results").innerHTML = res.results.map(jobCard).join("");
   } catch (e) {

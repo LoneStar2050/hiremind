@@ -11,7 +11,8 @@ from app.config import settings
 from app.extraction import extract_job
 from app.models import Application, Interaction, Job, UserProfile
 from app.rag import answer_fit
-from app.search.hybrid import hybrid_search
+from app.search.hybrid import find_jobs, hybrid_search
+from app.search.intent import clean_place
 from app.search.rerank import rerank
 from app.skills import skill_gap
 from app.tailor import tailor_resume
@@ -39,9 +40,14 @@ def default_query(profile: UserProfile | None) -> str:
 
 
 async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str = "", limit: int = 20,
-                          remote_only: bool = False) -> dict:
+                          remote_only: bool = False, location: str = "") -> dict:
+    """location is for callers that already know the place; a place typed inside the query works too."""
     profile = await get_profile(session, user_id)
-    q = (query or "").strip() or default_query(profile)
+    typed = (query or "").strip()
+    place = clean_place(location)
+    if place and place not in typed.lower():
+        typed = f"{typed or default_query(profile) or 'jobs'} in {place}"
+    q = typed or default_query(profile)
     if not q:
         return {"search_id": None, "query": "", "results": [],
                 "message": "Upload a resume or type a search query first."}
@@ -50,9 +56,15 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
     if cached := await cache_get(cache_key):
         return cached
 
-    candidates = await hybrid_search(session, q, top_n=max(settings.rerank_candidates, limit),
-                                     remote_only=remote_only)
-    ranked = (await asyncio.to_thread(rerank, q, candidates, profile))[:limit]
+    top_n, rank_by, message = max(settings.rerank_candidates, limit), q, None
+    if typed:
+        found = await find_jobs(session, typed, top_n=top_n, remote_only=remote_only, place=place)
+        candidates, rank_by = found.candidates, found.intent.text
+        if found.dropped and candidates:
+            message = f"No jobs matched everything, so these ignore: {', '.join(found.dropped)}."
+    else:  # a list of profile skills, not requirements every job must meet
+        candidates = await hybrid_search(session, q, top_n=top_n, remote_only=remote_only)
+    ranked = (await asyncio.to_thread(rerank, rank_by, candidates, profile))[:limit]
 
     search_id = uuid.uuid4().hex
     results = []
@@ -70,6 +82,8 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
     await session.commit()
 
     out = {"search_id": search_id, "query": q, "results": results}
+    if message:
+        out["message"] = message
     await cache_set(cache_key, out, ttl=600)
     return out
 

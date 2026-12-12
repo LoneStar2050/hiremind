@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 
 from app.db import SessionLocal, engine
-from app.search.hybrid import hybrid_search
+from app.search.hybrid import find_jobs
 from app.search.rerank import rerank
 from app.services import get_profile
 from eval.metrics import mrr, ndcg_at_k, recall_at_k
@@ -23,7 +23,7 @@ QUERIES = Path(__file__).parent / "search_queries.jsonl"
 
 async def label(query: str):
     async with SessionLocal() as s:
-        for c in (await hybrid_search(s, query, top_n=30)):
+        for c in (await find_jobs(s, query, top_n=30)).candidates:
             print(f"{c.job.id:>6}  {c.job.title[:60]:<60}  {c.job.company or ''}")
     await engine.dispose()
 
@@ -36,10 +36,11 @@ async def run(k: int = 10):
             grades = {int(j): g for j, g in row["grades"].items()}
             relevant = {j for j, g in grades.items() if g > 0}
             profile = await get_profile(s, uuid.UUID(row["user_id"])) if row.get("user_id") else None
-            cands = await hybrid_search(s, row["query"])
+            found = await find_jobs(s, row["query"])
+            cands = found.candidates
             systems = {
                 "hybrid": [c.job.id for c in cands],
-                "reranked": [c.job.id for c, _, _ in await asyncio.to_thread(rerank, row["query"], cands, profile)],
+                "reranked": [c.job.id for c, _, _ in await asyncio.to_thread(rerank, found.intent.text, cands, profile)],
             }
             for name, ranked in systems.items():
                 totals[name]["recall"] += recall_at_k(ranked, relevant, k)
