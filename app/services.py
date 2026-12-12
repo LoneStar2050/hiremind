@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cache import cache_get, cache_set, invalidate_user
+from app.config import settings
 from app.extraction import extract_job
 from app.models import Application, Interaction, Job, UserProfile
 from app.rag import answer_fit
@@ -49,7 +50,8 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
     if cached := await cache_get(cache_key):
         return cached
 
-    candidates = await hybrid_search(session, q, remote_only=remote_only)
+    candidates = await hybrid_search(session, q, top_n=max(settings.rerank_candidates, limit),
+                                     remote_only=remote_only)
     ranked = (await asyncio.to_thread(rerank, q, candidates, profile))[:limit]
 
     search_id = uuid.uuid4().hex

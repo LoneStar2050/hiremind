@@ -5,7 +5,7 @@ Keyword: Postgres full-text search ranked with ts_rank_cd (exact terms like 'Lan
 The two lists are merged with Reciprocal Rank Fusion (RRF).
 
 Note: ts_rank_cd is a BM25-like keyword ranker, not literal BM25. For true BM25 inside Postgres,
-swap in the ParadeDB `pg_search` extension (see README, "Make the BM25 claim exact").
+swap in the ParadeDB `pg_search` extension (see README, "A note on BM25").
 """
 from collections import defaultdict
 from dataclasses import dataclass
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from sqlalchemy import desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.embeddings import aembed_query
 from app.models import Job
 
@@ -27,7 +28,7 @@ class Candidate:
     rrf: float = 0.0
 
 
-async def hybrid_search(session: AsyncSession, query: str, k_each: int = 50, top_n: int = 50,
+async def hybrid_search(session: AsyncSession, query: str, k_each: int = 50, top_n: int = settings.rerank_candidates,
                         remote_only: bool = False) -> list[Candidate]:
     qvec = (await aembed_query(query)).tolist()
     await session.execute(text("SET LOCAL hnsw.ef_search = 100"))  # let HNSW return up to 100 rows
