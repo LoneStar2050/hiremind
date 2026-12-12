@@ -1,0 +1,3 @@
+# Marks this folder as the project root, so `app` sorts as first-party
+# even when the editor is opened on the parent folder.
+src = ["."]
