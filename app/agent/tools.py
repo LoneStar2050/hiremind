@@ -1,5 +1,6 @@
 """Tools the LangGraph agent can call. user_id is passed in via the run config, never by the LLM."""
 import json
+import re
 import uuid
 
 from langchain_core.runnables import RunnableConfig
@@ -17,6 +18,22 @@ def _dump(obj) -> str:
     return json.dumps(obj, default=str)[:6000]
 
 
+# How our sources write "remote" in the location field, in English, German, Dutch and French
+_SAYS_REMOTE = re.compile(r"remote( job)?|home ?office|work from home|werken op afstand|poste à distance|télétravail",
+                          re.IGNORECASE)
+
+
+def location_label(location: str | None, remote: bool) -> str:
+    """The model copies this into its reply. A remote job's location is often just the company's city, so on
+    its own it would look like an office job."""
+    location = (location or "").strip()
+    if not remote:
+        return location or "Location not given"
+    if not location or _SAYS_REMOTE.fullmatch(location):
+        return "Remote"
+    return location if _SAYS_REMOTE.search(location) else f"Remote ({location})"
+
+
 @tool
 async def search_jobs(query: str, config: RunnableConfig, location: str = "", remote_only: bool = False) -> str:
     """Search live job postings, ranked for this user. Pass an empty query to get personalised recommendations
@@ -28,6 +45,7 @@ async def search_jobs(query: str, config: RunnableConfig, location: str = "", re
                                              location=location)
     for r in res["results"]:
         r.pop("snippet", None)
+        r["location"] = location_label(r["location"], r["remote"])
     return _dump(res)
 
 
