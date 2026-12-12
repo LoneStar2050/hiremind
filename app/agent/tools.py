@@ -52,6 +52,17 @@ async def explain_fit(job_id: int, question: str, config: RunnableConfig) -> str
 
 
 @tool
+async def tailor_resume_for_job(job_id: int, config: RunnableConfig) -> str:
+    """Give concrete suggestions to tailor the user's resume to a specific job: match score, strengths, gaps,
+    keywords to add, rewritten resume bullets and a tailored summary."""
+    async with SessionLocal() as s:
+        try:
+            return _dump(await services.tailoring_for_job(s, _uid(config), job_id))
+        except (services.NotFound, services.MissingResume) as e:
+            return str(e)
+
+
+@tool
 async def track_application(job_id: int, status: str, config: RunnableConfig, notes: str = "") -> str:
     """Save or update an application. status must be one of: saved, applied, interview, offer, rejected."""
     if status not in {"saved", "applied", "interview", "offer", "rejected"}:
@@ -75,5 +86,5 @@ async def save_preference(key: str, value: str, config: RunnableConfig) -> str:
         return _dump(await services.save_preference(s, _uid(config), key, value))
 
 
-TOOLS = [search_jobs, get_my_profile, analyze_skill_gap, explain_fit, track_application,
+TOOLS = [search_jobs, get_my_profile, analyze_skill_gap, explain_fit, tailor_resume_for_job, track_application,
          list_my_applications, save_preference]

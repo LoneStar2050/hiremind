@@ -10,12 +10,8 @@ to a live URL.
 
 ## 0. Before you start (read this)
 
-- **Build it before you put it on your resume.** The resume text describes a *finished, live* product with
-  real users and measured metrics. Interviewers for AI roles will ask you to open the code, explain the
-  re-ranker, and show your eval numbers. Each line only becomes true once you've done the matching step
-  below. The "Live, students use it" line in particular needs actual students using it.
 - **Understand every file.** This repo is a working starting point, not a shortcut. Section 9 maps every
-  resume bullet to the code behind it. Read those files until you can explain them without notes.
+  feature to the code behind it.
 - **Cost.** Local development is free (except LLM calls: a few rupees a day with `gpt-4o-mini`, or free with a
   Gemini key). AWS: the embedding + cross-encoder models need ~3 GB RAM, so use a `t3.medium`
   (about ₹3,000/month). The free-tier `t2.micro` will run out of memory. Set an AWS billing alarm.
@@ -170,15 +166,15 @@ Or use the **Testing** panel (beaker icon) in VS Code. API tests need `db` and `
 
 ---
 
-## 9. How each resume bullet maps to the code
+## 9. How each feature maps to the code
 
-| Resume claim | Where it lives | What to be able to explain |
+| Feature | Where it lives | Key concepts |
 |---|---|---|
 | LangGraph agent with tools (search, parse, skill gaps, applications) | `app/agent/graph.py`, `app/agent/tools.py` | The agent ⇄ tools loop, `tools_condition`, why `user_id` comes from config and never from the LLM |
 | Keeps current chat in memory | `AsyncPostgresSaver` in `app/main.py` + `thread_id` | Checkpointers, threads, `trim_messages` |
 | Saves skills, preferences, past applications in Postgres | `UserProfile`, `Application` in `app/models.py`; `profile_memory_text` in `app/services.py` | Short-term vs long-term memory |
 | Few-shot prompts + Pydantic/JSON Schema outputs with retries | `app/extraction.py`, `app/schemas.py` | `with_structured_output`, what happens on invalid JSON |
-| Hybrid search (pgvector + BM25) | `app/search/hybrid.py` | HNSW index, cosine distance, full-text search, Reciprocal Rank Fusion |
+| Hybrid search (pgvector + Postgres full-text search) | `app/search/hybrid.py` | HNSW index, cosine distance, full-text search, Reciprocal Rank Fusion |
 | Cross-encoder + LightGBM re-ranking trained on clicks/applies | `app/search/rerank.py`, `app/search/ltr.py` | Bi-encoder vs cross-encoder; LambdaRank; impressions → labels; position bias |
 | Celery scrapers, incremental updates, no full re-index | `app/workers/` | Content hashing, stale/expired jobs, why NullPool in workers |
 | RAG "Why am I a good fit?" with sources | `app/rag.py` | Chunking, retrieval from two documents, citation tags |
@@ -186,16 +182,15 @@ Or use the **Testing** panel (beaker icon) in VS Code. API tests need `db` and `
 | Async FastAPI, Docker Compose, EC2, S3, GitHub Actions | `app/main.py`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` | Steps 12–14 below |
 | Redis caching, rate limits, fallback LLM, logs, health checks, uptime monitoring | `app/cache.py`, `slowapi` in `main.py`, `app/llm.py`, `/health`, step 15 | — |
 
-### Make the BM25 claim exact
-Postgres' built-in `ts_rank_cd` is a keyword ranker *similar to* BM25 but not BM25. Either:
-1. say **"hybrid search (pgvector embeddings + Postgres full-text search)"** on the resume, or
-2. use real BM25: switch the `db` image to ParadeDB (`paradedb/paradedb`), which includes `pg_search` and
-   pgvector, create a BM25 index on `jobs`, and replace the keyword query in `hybrid.py` with
-   `pg_search`'s BM25 operator/score (see ParadeDB's docs for the current syntax).
+### A note on BM25
+Postgres' built-in `ts_rank_cd` is a keyword ranker *similar to* BM25 but not BM25. To use real BM25, switch
+the `db` image to ParadeDB (`paradedb/paradedb`), which includes `pg_search` and pgvector, create a BM25 index
+on `jobs`, and replace the keyword query in `hybrid.py` with `pg_search`'s BM25 operator/score (see ParadeDB's
+docs for the current syntax).
 
 ---
 
-## 10. Build the evaluation set and measure (needed for the metrics bullet)
+## 10. Build the evaluation set and measure
 
 ### Search
 1. Write 30–50 **real** queries students would type (ask friends what they search for).
@@ -219,10 +214,10 @@ Postgres' built-in `ts_rank_cd` is a keyword ranker *similar to* BM25 but not BM
 2. Fill `eval/rag_questions.jsonl` with ~20 `(user_id, job_id, question)` rows.
 3. `pip install -r requirements-eval.txt` then `python -m eval.run_rag_eval`.
 
-### Then actually iterate (this is the part interviewers love)
+### Then iterate
 Change one thing at a time and re-run: `RAG_CHUNK_SIZE` (400 / 600 / 1000), the prompt in `app/rag.py`,
 the cross-encoder model, the weights in `heuristic_score`. Keep a small table of results in a
-`RESULTS.md`. Real before/after numbers are worth more on a resume than any adjective.
+`RESULTS.md`.
 
 ---
 
@@ -300,7 +295,7 @@ in the security group.
 ### 13.6 Add login before real users
 Right now anyone who knows a `user_id` can read that user's data. Before sharing publicly, add real auth —
 e.g. Google sign-in or email one-time codes, issuing a JWT the API checks on every `/users/...` and `/chat`
-route. This is also a good interview talking point.
+route.
 
 ---
 
@@ -331,8 +326,7 @@ connect you can open port 22 to all with key-only auth (the default on Ubuntu), 
 ## 16. Getting real users
 
 Share it with classmates who are job hunting (placement WhatsApp groups, your department). Collect feedback
-with a simple form, fix what confuses people, and track how many students used it. Once real people are using
-it, *then* "Live, students use it" is true — and you can say how many.
+with a simple form, fix what confuses people, and track how many students used it.
 
 ---
 

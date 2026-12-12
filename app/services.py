@@ -13,9 +13,14 @@ from app.rag import answer_fit
 from app.search.hybrid import hybrid_search
 from app.search.rerank import rerank
 from app.skills import skill_gap
+from app.tailor import tailor_resume
 
 
 class NotFound(Exception):
+    pass
+
+
+class MissingResume(Exception):
     pass
 
 
@@ -102,6 +107,38 @@ async def fit_answer(session: AsyncSession, user_id: uuid.UUID, job_id: int, que
     if not profile or not profile.resume_text:
         return {"answer": "Please upload your resume first so I can compare it with this job.", "sources": []}
     return await answer_fit(question, job, profile.resume_text)
+
+
+async def job_details(session: AsyncSession, user_id: uuid.UUID, job_id: int) -> dict:
+    """Everything the UI needs for the job detail view, incl. skill gap and application status."""
+    job = await _get_job(session, job_id)
+    profile = await get_profile(session, user_id)
+    gap = skill_gap(profile.skills if profile else [], job.required_skills or job.tags or [])
+    app_row = await session.scalar(select(Application).where(Application.user_id == user_id,
+                                                             Application.job_id == job_id))
+    return {"job_id": job.id, "title": job.title, "company": job.company, "location": job.location,
+            "remote": job.remote, "url": job.url, "source": job.source, "description": job.description or "",
+            "posted_at": job.posted_at.isoformat() if job.posted_at else None,
+            "is_active": job.is_active, "application_status": app_row.status if app_row else None, **gap}
+
+
+async def tailoring_for_job(session: AsyncSession, user_id: uuid.UUID, job_id: int,
+                            refresh: bool = False) -> dict:
+    """AI suggestions to tailor the user's resume to one job. Cached per (user, job, resume version)."""
+    job = await _get_job(session, job_id)
+    profile = await get_profile(session, user_id)
+    if not profile or not profile.resume_text:
+        raise MissingResume("Please upload your resume first so I can tailor it to this job.")
+    if not job.required_skills:
+        await ensure_job_skills(session, job)
+    resume_hash = hashlib.sha1(profile.resume_text.encode()).hexdigest()[:12]
+    key = f"tailor:{user_id}:{job_id}:{resume_hash}"
+    if not refresh and (cached := await cache_get(key)):
+        return cached
+    result = (await tailor_resume(job, profile.resume_text)).model_dump()
+    result.update(job_id=job.id, title=job.title, company=job.company)
+    await cache_set(key, result, ttl=7 * 24 * 3600)
+    return result
 
 
 async def upsert_application(session: AsyncSession, user_id: uuid.UUID, job_id: int,
