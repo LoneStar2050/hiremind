@@ -182,7 +182,7 @@ async def profile_memory_text(session: AsyncSession, user_id: uuid.UUID) -> str:
     """Long-term memory injected into the agent's system prompt on every turn."""
     profile = await get_profile(session, user_id)
     if not profile or not profile.skills:
-        mem = "No resume uploaded yet. Ask the user to upload one for personalised results."
+        mem = "No resume uploaded yet. Job search still works without one; skill gaps, fit and tailoring need it."
     else:
         mem = (f"Skills: {', '.join(profile.skills[:40])}\n"
                f"Experience: {profile.years_experience or 0} years\n"
