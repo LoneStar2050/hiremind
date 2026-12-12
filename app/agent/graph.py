@@ -6,17 +6,23 @@ Short-term memory: the Postgres checkpointer saves every message of a chat threa
 Long-term memory: the user's profile/preferences/applications are loaded from Postgres into the
 system prompt at every turn, so the agent remembers them in brand-new chats too.
 """
+import logging
+import re
 import uuid
 
 from langchain_core.messages import SystemMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
+from sqlalchemy import select
 
 from app import services
 from app.agent.tools import TOOLS
 from app.db import SessionLocal
-from app.llm import tool_llm
+from app.llm import text_of, tool_llm
+from app.models import Job
+
+log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are HireMind, a job-search assistant for students.
 You can search live jobs, analyse skill gaps, explain fit using the user's resume, tailor the user's resume to
@@ -35,6 +41,37 @@ What you know about this user (long-term memory):
 """
 
 
+_URL = re.compile(r"(https?://[^\s)\]>]+)(\)?)")
+
+
+def insert_job_ids(reply: str, ids_by_url: dict[str, int]) -> str:
+    """Add "(#job_id)" after each job link whose line doesn't already show that ID."""
+    def fix_line(line: str) -> str:
+        def add_id(m: re.Match) -> str:
+            url = m[1].rstrip(".,;:!?*")
+            job_id = ids_by_url.get(url)
+            if job_id is None or re.search(rf"#{job_id}\b", line):
+                return m[0]
+            trailing = m[1][len(url):]  # punctuation after a bare URL
+            return f"{url}{m[2]} (#{job_id}){trailing}"
+        return _URL.sub(add_id, line)
+    return "\n".join(fix_line(line) for line in reply.split("\n"))
+
+
+async def ensure_job_ids(reply: str) -> str:
+    """The model sometimes forgets the IDs, and users need them to ask about a job ("tailor for #12")."""
+    urls = {m[1].rstrip(".,;:!?*") for m in _URL.finditer(reply)}
+    if not urls:
+        return reply
+    try:
+        async with SessionLocal() as s:
+            rows = (await s.execute(select(Job.url, Job.id).where(Job.url.in_(urls)))).all()
+    except Exception as e:  # noqa: BLE001  a reply without IDs is better than no reply
+        log.warning("could not add job ids: %s", e)
+        return reply
+    return insert_job_ids(reply, {url: job_id for url, job_id in rows})
+
+
 def build_graph(checkpointer):
     llm = tool_llm(TOOLS)
 
@@ -45,6 +82,8 @@ def build_graph(checkpointer):
         history = trim_messages(state["messages"], strategy="last", token_counter=len, max_tokens=24,
                                 start_on="human", include_system=False)
         response = await llm.ainvoke([SystemMessage(SYSTEM_PROMPT.format(memory=memory)), *history], config)
+        if not response.tool_calls:  # final answer, not a tool request
+            response = response.model_copy(update={"content": await ensure_job_ids(text_of(response))})
         return {"messages": [response]}
 
     graph = StateGraph(MessagesState)
