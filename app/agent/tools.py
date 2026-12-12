@@ -18,11 +18,14 @@ def _dump(obj) -> str:
 
 
 @tool
-async def search_jobs(query: str, config: RunnableConfig, remote_only: bool = False) -> str:
+async def search_jobs(query: str, config: RunnableConfig, location: str = "", remote_only: bool = False) -> str:
     """Search live job postings, ranked for this user. Pass an empty query to get personalised recommendations
-    based on the user's resume. Returns job_id, title, company, location, matched and missing skills."""
+    based on the user's resume. Keep the level and skills the user asked for in the query
+    (e.g. "python internship") and ALWAYS pass a city or country they mention as location (e.g. "Berlin").
+    These are applied as filters. If nothing meets them all, "message" says which were ignored. Returns job_id, title, company, location, matched and missing skills."""
     async with SessionLocal() as s:
-        res = await services.search_for_user(s, _uid(config), query, limit=8, remote_only=remote_only)
+        res = await services.search_for_user(s, _uid(config), query, limit=8, remote_only=remote_only,
+                                             location=location)
     for r in res["results"]:
         r.pop("snippet", None)
     return _dump(res)
