@@ -13,7 +13,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
 
 from app.config import settings
 from app.db import make_worker_sessionmaker
@@ -24,6 +24,8 @@ from app.skills import extract_skills_from_text
 from app.workers.scrapers import SCRAPERS, Posting
 
 log = logging.getLogger(__name__)
+
+REFRESH_LOCK_ID = 7_401_001  # arbitrary, but must be unique among this database's advisory locks
 
 
 def content_hash(p: Posting) -> str:
@@ -91,25 +93,43 @@ async def expire_jobs(session, stats: Counter) -> None:
 
 
 async def refresh_jobs() -> dict:
+    """Run one refresh, or skip if another is already running.
+
+    Redis redelivers a task that isn't acknowledged within an hour (e.g. the machine slept), so two copies
+    can overlap and insert the same jobs. The Postgres advisory lock lasts as long as its connection: it
+    can't expire mid-run, and it is released if the worker dies.
+    """
     engine, Session = make_worker_sessionmaker()
-    stats: Counter = Counter()
     try:
-        async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "HireMind/0.1 (student project)"}) as client:
-            for scraper in SCRAPERS:
-                try:
-                    postings = await scraper(client)
-                except Exception as e:  # noqa: BLE001  one broken source must not stop the others
-                    log.exception("scraper %s failed: %s", scraper.__name__, e)
-                    stats[f"failed_{scraper.__name__}"] += 1
-                    continue
-                async with Session() as s:
-                    await upsert_postings(s, postings, stats)
-                    await s.commit()
-                log.info("%s: %d postings", scraper.__name__, len(postings))
-        async with Session() as s:
-            await expire_jobs(s, stats)
-            await s.commit()
+        async with engine.connect() as conn:
+            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")  # no long idle transaction
+            if not await conn.scalar(select(func.pg_try_advisory_lock(REFRESH_LOCK_ID))):
+                log.info("refresh skipped: another refresh is already running")
+                return {"status": "skipped", "reason": "another refresh is already running"}
+            try:
+                return await _refresh(Session)
+            finally:
+                await conn.execute(select(func.pg_advisory_unlock(REFRESH_LOCK_ID)))
     finally:
         await engine.dispose()
+
+
+async def _refresh(Session) -> dict:
+    stats: Counter = Counter()
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "HireMind/0.1 (student project)"}) as client:
+        for scraper in SCRAPERS:
+            try:
+                postings = await scraper(client)
+            except Exception as e:  # noqa: BLE001  one broken source must not stop the others
+                log.exception("scraper %s failed: %s", scraper.__name__, e)
+                stats[f"failed_{scraper.__name__}"] += 1
+                continue
+            async with Session() as s:
+                await upsert_postings(s, postings, stats)
+                await s.commit()
+            log.info("%s: %d postings", scraper.__name__, len(postings))
+    async with Session() as s:
+        await expire_jobs(s, stats)
+        await s.commit()
     log.info("refresh done: %s", dict(stats))
     return dict(stats)
