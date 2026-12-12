@@ -39,6 +39,24 @@ class BulletRewrite(BaseModel):
     reason: str = Field(description="One sentence: why this version is stronger for this role")
 
 
+class KeywordSuggestion(BaseModel):
+    # evidence comes first so the model has to find support before it names the keyword
+    evidence: str = Field(description="The resume words that prove this experience, copied verbatim and unshortened "
+                                      "from a single line")
+    keyword: str = Field(description="Term from the job post that names the same thing the evidence describes")
+
+
+class KeywordCheck(BaseModel):
+    number: int = Field(description="The number of the pair being judged")
+    reason: str = Field(description="A few words: what the evidence shows versus what the keyword claims")
+    proven: bool
+
+
+class KeywordChecks(BaseModel):
+    """Second-pass verdicts on whether each keyword is proven by its evidence."""
+    checks: list[KeywordCheck]
+
+
 class ResumeTailoring(BaseModel):
     """Structured resume-tailoring advice for one job, produced by the LLM."""
     match_score: int = Field(ge=0, le=100, description="Honest estimate of how well the resume fits the job today")
@@ -47,9 +65,9 @@ class ResumeTailoring(BaseModel):
                                  description="What in the resume already matches the job; reference specifics")
     gaps: list[str] = Field(default_factory=list,
                             description="Requirements of the job that the resume does not show")
-    keywords_to_add: list[str] = Field(default_factory=list,
-                                       description="Terms from the job post the resume should include, "
-                                                   "only if the candidate genuinely has that experience")
+    keywords_to_add: list[KeywordSuggestion] = Field(default_factory=list,
+                                                     description="Job-post terms the resume already proves but words "
+                                                                 "differently. Empty if there are none")
     bullet_rewrites: list[BulletRewrite] = Field(default_factory=list,
                                                  description="3-5 rewrites of existing resume bullets")
     suggested_summary: str = Field("", description="A 2-3 sentence professional summary tailored to this role, "

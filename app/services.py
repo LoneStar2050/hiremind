@@ -132,7 +132,7 @@ async def tailoring_for_job(session: AsyncSession, user_id: uuid.UUID, job_id: i
     if not job.required_skills:
         await ensure_job_skills(session, job)
     resume_hash = hashlib.sha1(profile.resume_text.encode()).hexdigest()[:12]
-    key = f"tailor:{user_id}:{job_id}:{resume_hash}"
+    key = f"tailor:v2:{user_id}:{job_id}:{resume_hash}"
     if not refresh and (cached := await cache_get(key)):
         return cached
     result = (await tailor_resume(job, profile.resume_text)).model_dump()
