@@ -4,6 +4,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+asyncpg://hiremind:hiremind@db:5432/hiremind
     REDIS_URL: redis://redis:6379/0
+    PRELOAD_MODELS: "true"                  # only the api reads this
   volumes:
     - hf_cache:/root/.cache/huggingface   # downloaded models survive rebuilds
     - ./models:/app/models                # trained LightGBM ranker

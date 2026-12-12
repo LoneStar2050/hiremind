@@ -1,5 +1,6 @@
 """FastAPI entry point. Run locally with:  uvicorn app.main:app --reload"""
 
+import asyncio
 import logging
 import time
 import uuid
@@ -25,6 +26,7 @@ from app.extraction import extract_resume
 from app.llm import text_of
 from app.models import User, UserProfile
 from app.schemas import ApplicationIn, ApplyIn, ChatIn, EventIn, FitIn, UserIn
+from app.search.rerank import warm_up
 from app.storage import pdf_to_text, save_resume
 
 logging.basicConfig(
@@ -32,6 +34,17 @@ logging.basicConfig(
 )
 log = logging.getLogger("hiremind")
 STATIC = Path(__file__).parent / "static"
+
+
+async def preload_models() -> None:
+    """Runs in the background, so the API can answer health checks while the models load."""
+    try:
+        start = time.perf_counter()
+        await aembed(["warm up"])
+        await asyncio.to_thread(warm_up)
+        log.info("search models loaded in %.1fs", time.perf_counter() - start)
+    except Exception as e:  # noqa: BLE001  the first search will try again
+        log.warning("preloading models failed: %s", e)
 
 
 @asynccontextmanager
@@ -51,6 +64,8 @@ async def lifespan(app: FastAPI):
             log.warning(
                 "No LLM API key set - chat is disabled (set OPENAI_API_KEY or GOOGLE_API_KEY)"
             )
+        # keep a reference: asyncio may garbage-collect a task nobody holds
+        app.state.preload = asyncio.create_task(preload_models()) if settings.preload_models else None
         log.info("HireMind started")
         yield
     await engine.dispose()
