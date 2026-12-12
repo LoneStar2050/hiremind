@@ -525,7 +525,7 @@ function renderTailor(t) {
         </div>`).join("")}` : ""}
 
     ${(t.keywords_to_add || []).length ? `<div class="section-label">Keywords to add <span style="text-transform:none;letter-spacing:0;font-weight:400">(click to copy)</span></div>
-      <div class="chips">${t.keywords_to_add.map(k => `<button class="chip accent" data-copy="${esc(k)}" onclick="copyText(this)">+ ${esc(k)}</button>`).join("")}</div>` : ""}
+      <div class="chips">${t.keywords_to_add.map(k => `<button class="chip accent" title="From your resume: ${esc(k.evidence)}" data-copy="${esc(k.keyword)}" onclick="copyText(this)">+ ${esc(k.keyword)}</button>`).join("")}</div>` : ""}
 
     <div class="section-label">What already matches</div>${list(t.strengths, "good")}
     <div class="section-label">Gaps to address</div>${list(t.gaps, "bad")}
