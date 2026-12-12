@@ -12,9 +12,7 @@ to a live URL.
 
 - **Understand every file.** This repo is a working starting point, not a shortcut. Section 9 maps every
   feature to the code behind it.
-- **Cost.** Local development is free (except LLM calls: a few rupees a day with `gpt-4o-mini`, or free with a
-  Gemini key). AWS: the embedding + cross-encoder models need ~3 GB RAM, so use a `t3.medium`
-  (about ₹3,000/month). The free-tier `t2.micro` will run out of memory. Set an AWS billing alarm.
+
 
 ---
 
