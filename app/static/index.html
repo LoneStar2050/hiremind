@@ -5,160 +5,615 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HireMind</title>
 <style>
-  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1f; --muted:#6b6b6b; --accent:#2f5bea; --line:#e4e4e0; }
+  :root {
+    --bg: #f5f6fa; --surface: #ffffff; --surface-2: #f0f2f7; --ink: #151821; --ink-2: #444a5a; --muted: #7a8193;
+    --line: #e3e6ee; --accent: #4f46e5; --accent-ink: #ffffff; --accent-soft: #eef0ff;
+    --good: #0f8a5f; --good-soft: #e5f6ee; --warn: #b4540a; --warn-soft: #fdf0e3; --bad: #c2334a; --bad-soft: #fdecef;
+    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
+    --shadow-lg: 0 12px 40px rgba(16,24,40,.18);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1117; --surface: #171a23; --surface-2: #1f2330; --ink: #eceef4; --ink-2: #c3c7d4; --muted: #8b91a3;
+      --line: #2a2f3d; --accent: #8b85ff; --accent-ink: #0f1117; --accent-soft: #24224a;
+      --good: #4fd1a1; --good-soft: #15302a; --warn: #f2a65a; --warn-soft: #3a2a18; --bad: #ff7a8e; --bad-soft: #3a1c23;
+      --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-lg: 0 12px 40px rgba(0,0,0,.6);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
-  header { padding:16px 24px; border-bottom:1px solid var(--line); background:var(--card); display:flex; gap:16px; align-items:center; }
-  header h1 { font-size:18px; margin:0; }
-  main { display:grid; grid-template-columns: 1fr 380px; gap:16px; padding:16px 24px; max-width:1200px; margin:auto; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-  input, button, select { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); }
-  button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
-  button.secondary { background:#fff; color:var(--accent); border:1px solid var(--accent); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .job { border-top:1px solid var(--line); padding:12px 0; }
-  .job h3 { margin:0 0 4px; font-size:16px; }
-  .muted { color:var(--muted); font-size:13px; }
-  .chip { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; margin:2px; background:#eaf7ee; }
-  .chip.miss { background:#fdeeee; }
-  #chatlog { height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
-  .msg { margin:6px 0; white-space:pre-wrap; }
-  .msg.user { text-align:right; color:var(--accent); }
-  .hidden { display:none; }
+  html, body { margin: 0; }
+  body { font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, h4 { margin: 0; line-height: 1.25; }
+  a { color: var(--accent); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+
+  /* ---------- buttons & inputs ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border-radius: 10px;
+         border: 1px solid transparent; background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer;
+         text-decoration: none; white-space: nowrap; transition: transform .05s, filter .15s, background .15s; }
+  .btn:hover { filter: brightness(1.07); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .55; cursor: default; filter: none; }
+  .btn.ghost { background: transparent; color: var(--ink-2); border-color: var(--line); }
+  .btn.ghost:hover { background: var(--surface-2); }
+  .btn.soft { background: var(--accent-soft); color: var(--accent); }
+  .btn.sm { padding: 6px 10px; font-size: 13px; border-radius: 8px; }
+  .btn.icon { padding: 6px; width: 34px; height: 34px; }
+  .input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); outline: none; }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  select.input { width: auto; padding: 5px 8px; font-size: 13px; }
+
+  /* ---------- layout ---------- */
+  header.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 24px;
+               background: color-mix(in srgb, var(--surface) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -.01em; }
+  .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #6d5dfc, #22b8cf); display: grid; place-items: center; color: #fff; font-size: 15px; }
+  header .spacer { flex: 1; }
+  .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; padding: 20px 24px 100px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+  .stack > * + * { margin-top: 16px; }
+  .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .card-title h2 { font-size: 15px; }
+
+  /* ---------- login ---------- */
+  .hero { max-width: 460px; margin: 10vh auto; padding: 0 16px; text-align: center; }
+  .hero h1 { font-size: 34px; letter-spacing: -.02em; margin: 18px 0 8px; }
+  .hero p { color: var(--ink-2); margin: 0 0 24px; }
+  .hero .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 26px; margin: 0 auto; }
+  .hero form { display: flex; gap: 8px; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 28px; text-align: left; }
+  .features div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 13px; color: var(--ink-2); }
+  .features b { display: block; color: var(--ink); margin-bottom: 2px; }
+
+  /* ---------- resume ---------- */
+  .drop { border: 1.5px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; cursor: pointer; transition: .15s; background: var(--surface-2); }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop input { display: none; }
+  .drop .big { font-size: 22px; }
+
+  /* ---------- chips ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 500;
+          background: var(--surface-2); color: var(--ink-2); border: 1px solid transparent; }
+  .chip.good { background: var(--good-soft); color: var(--good); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .chip.accent { background: var(--accent-soft); color: var(--accent); }
+  button.chip { cursor: pointer; }
+  button.chip:hover { border-color: currentColor; }
+
+  /* ---------- search & results ---------- */
+  .searchbar { display: flex; gap: 10px; align-items: center; }
+  .searchbar .field { position: relative; flex: 1; }
+  .searchbar .field svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .searchbar .field .input { padding-left: 38px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); cursor: pointer; user-select: none; white-space: nowrap; }
+  .results-head { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 2px 10px; }
+  .jobs { display: grid; gap: 12px; }
+  .job { display: grid; grid-template-columns: 1fr auto; gap: 14px; padding: 16px 18px; cursor: pointer; transition: border-color .15s, transform .1s; }
+  .job:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+  .job h3 { font-size: 16px; margin-bottom: 2px; }
+  .job .meta { font-size: 13px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .job .snippet { font-size: 13.5px; color: var(--ink-2); margin: 8px 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .job .actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; justify-content: flex-start; min-width: 150px; }
+  @media (max-width: 640px) { .job { grid-template-columns: 1fr; } .job .actions { flex-direction: row; flex-wrap: wrap; } }
+  .dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; background: var(--surface-2); color: var(--ink-2); }
+  .badge.remote { background: var(--good-soft); color: var(--good); }
+  .badge.status { background: var(--accent-soft); color: var(--accent); text-transform: capitalize; }
+
+  .ring { --p: 0; --c: var(--accent); width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none;
+          background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--surface-2) 0); }
+  .ring span { width: 44px; height: 44px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .ring.lg { width: 84px; height: 84px; } .ring.lg span { width: 70px; height: 70px; font-size: 20px; }
+
+  .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
+  .empty .big { font-size: 34px; margin-bottom: 6px; }
+  .skeleton { height: 120px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border: 1px solid var(--line); }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* ---------- applications ---------- */
+  .apps { display: grid; gap: 8px; }
+  .app-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+  .app-row .t { font-weight: 600; font-size: 13.5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-row .t:hover { color: var(--accent); }
+  .app-row .c { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---------- drawer ---------- */
+  .scrim { position: fixed; inset: 0; background: rgba(10,12,20,.45); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: var(--bg); z-index: 50; box-shadow: var(--shadow-lg);
+            transform: translateX(100%); transition: transform .25s ease; display: flex; flex-direction: column; }
+  .drawer.open { transform: none; }
+  .drawer-head { padding: 20px 24px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .drawer-head h2 { font-size: 21px; margin: 4px 0; }
+  .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .drawer-body { overflow: auto; padding: 20px 24px 40px; flex: 1; }
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 10px; margin-bottom: 16px; }
+  .tab { flex: 1; padding: 7px 10px; border: 0; background: transparent; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--muted); }
+  .tab.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+  .desc { white-space: pre-wrap; font-size: 14px; color: var(--ink-2); }
+  .section-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
+
+  /* ---------- tailoring ---------- */
+  .score-row { display: flex; gap: 16px; align-items: center; }
+  .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .list li { padding: 10px 12px 10px 36px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); position: relative; font-size: 14px; }
+  .list li::before { position: absolute; left: 12px; top: 10px; font-weight: 700; }
+  .list.good li::before { content: "✓"; color: var(--good); }
+  .list.bad li::before { content: "!"; color: var(--warn); }
+  .list.tip li::before { content: "→"; color: var(--accent); }
+  .rewrite { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+  .rewrite + .rewrite { margin-top: 10px; }
+  .rewrite .before { padding: 10px 14px; font-size: 13.5px; color: var(--muted); background: var(--surface-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+  .rewrite .after { padding: 12px 14px 4px; font-size: 14px; font-weight: 500; display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
+  .rewrite .why { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); }
+  .quote { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 12px 14px; font-size: 14px; display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
+  .callout { padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--ink-2); font-size: 13.5px; }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-box { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px; color: var(--muted); text-align: center; }
+
+  /* ---------- chat ---------- */
+  .fab { position: fixed; right: 24px; bottom: 24px; z-index: 30; border-radius: 99px; padding: 12px 18px; box-shadow: var(--shadow-lg); }
+  .chat { position: fixed; right: 24px; bottom: 24px; z-index: 35; width: min(400px, calc(100vw - 32px)); height: min(600px, calc(100vh - 100px));
+          background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden; }
+  .chat-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+  .chat-log { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
+  .msg { max-width: 85%; padding: 9px 13px; border-radius: 14px; font-size: 14px; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+  .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.bot p { margin: 0 0 6px; } .msg.bot p:last-child { margin: 0; }
+  .msg.bot ul { margin: 4px 0; padding-left: 18px; }
+  .chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+  .suggest { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 10px; background: var(--bg); }
+
+  /* ---------- toast ---------- */
+  .toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; }
+  .toast { background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: var(--shadow-lg); animation: up .2s ease; }
+  .toast.error { background: var(--bad); color: #fff; }
+  @keyframes up { from { opacity: 0; transform: translateY(8px); } }
 </style>
 </head>
 <body>
-<header><h1>HireMind</h1><span class="muted" id="who"></span></header>
 
-<main>
-  <section>
-    <div class="card" id="login">
-      <h2>Start</h2>
-      <div class="row"><input id="email" placeholder="you@college.edu" size="30"><button onclick="login()">Continue</button></div>
-    </div>
+<!-- ================= LOGIN ================= -->
+<section id="login" class="hero hidden">
+  <div class="logo">✦</div>
+  <h1>Find jobs that fit you.</h1>
+  <p>Upload your resume, get ranked live job matches, and let AI tailor your resume to each role before you apply.</p>
+  <form onsubmit="event.preventDefault(); login()">
+    <input id="email" class="input" type="email" placeholder="you@college.edu" autocomplete="email" required>
+    <button class="btn" type="submit">Get started</button>
+  </form>
+  <div class="features">
+    <div><b>Smart matching</b>Hybrid search ranked to your skills.</div>
+    <div><b>AI resume coach</b>Tailored rewrites for every job.</div>
+    <div><b>Apply & track</b>One click to the listing, tracked.</div>
+  </div>
+</section>
 
-    <div class="card hidden" id="resumeCard">
-      <h2>Your resume</h2>
-      <div class="row"><input type="file" id="resume" accept="application/pdf"><button onclick="upload()">Upload PDF</button></div>
-      <p class="muted" id="profile"></p>
-    </div>
+<!-- ================= APP ================= -->
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><div class="logo">✦</div>HireMind</div>
+    <div class="spacer"></div>
+    <span class="muted small" id="who"></span>
+    <button class="btn ghost sm" onclick="logout()">Sign out</button>
+  </header>
 
-    <div class="card hidden" id="searchCard">
-      <div class="row">
-        <input id="q" placeholder="e.g. backend intern python (leave empty for recommendations)" style="flex:1">
-        <label class="muted"><input type="checkbox" id="remote"> Remote only</label>
-        <button onclick="search()">Search</button>
+  <div class="layout">
+    <!-- sidebar -->
+    <aside class="stack">
+      <div class="card">
+        <div class="card-title"><h2>Your resume</h2><span id="resumeStatus" class="badge"></span></div>
+        <label class="drop" id="drop">
+          <input type="file" id="resume" accept="application/pdf">
+          <div class="big">📄</div>
+          <div id="dropText"><b>Drop your PDF</b> or click to upload</div>
+          <div class="muted small">PDF, up to 5 MB</div>
+        </label>
+        <div id="profile" class="small" style="margin-top:12px"></div>
       </div>
-      <div id="results"></div>
-    </div>
-  </section>
 
-  <aside class="hidden" id="chatCard">
-    <div class="card">
-      <h2>Assistant</h2>
-      <div id="chatlog"></div>
-      <div class="row"><input id="chatin" style="flex:1" placeholder="Ask anything about your job search"><button onclick="send()">Send</button></div>
-    </div>
-    <div class="card">
-      <h2>Applications</h2>
-      <div id="apps" class="muted">None yet.</div>
+      <div class="card">
+        <div class="card-title"><h2>Applications</h2><span class="muted small" id="appCount"></span></div>
+        <div id="apps" class="apps"></div>
+      </div>
+    </aside>
+
+    <!-- main -->
+    <main>
+      <div class="card">
+        <form class="searchbar" onsubmit="event.preventDefault(); search()">
+          <div class="field">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="q" class="input" placeholder="Role, skill or company — leave empty for recommendations">
+          </div>
+          <label class="toggle"><input type="checkbox" id="remote"> Remote only</label>
+          <button class="btn" type="submit">Search</button>
+        </form>
+      </div>
+
+      <div class="results-head">
+        <h2 id="resultsTitle" style="font-size:17px">Recommended for you</h2>
+        <span class="muted small" id="resultsMeta"></span>
+      </div>
+      <div id="results" class="jobs"></div>
+    </main>
+  </div>
+
+  <!-- job drawer -->
+  <div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head" id="drawerHead"></div>
+    <div class="drawer-body">
+      <div class="tabs">
+        <button class="tab active" data-tab="details" onclick="setTab('details')">Job details</button>
+        <button class="tab" data-tab="tailor" onclick="setTab('tailor')">✨ Tailor resume</button>
+        <button class="tab" data-tab="fit" onclick="setTab('fit')">Why I fit</button>
+      </div>
+      <div id="tab-details"></div>
+      <div id="tab-tailor" class="hidden"></div>
+      <div id="tab-fit" class="hidden"></div>
     </div>
   </aside>
-</main>
+
+  <!-- chat -->
+  <button class="btn fab" id="fab" onclick="toggleChat(true)">💬 Ask HireMind</button>
+  <div class="chat hidden" id="chat">
+    <div class="chat-head"><b>HireMind assistant</b><button class="btn ghost icon" onclick="toggleChat(false)" aria-label="Close">✕</button></div>
+    <div class="chat-log" id="chatlog"></div>
+    <div class="suggest" id="suggest">
+      <button class="chip accent" onclick="send(this.textContent)">Find remote Python jobs</button>
+      <button class="chip accent" onclick="send(this.textContent)">What skill should I learn next?</button>
+    </div>
+    <form class="chat-form" onsubmit="event.preventDefault(); send()">
+      <input id="chatin" class="input" placeholder="Ask anything about your job search" autocomplete="off">
+      <button class="btn" type="submit">Send</button>
+    </form>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
 
 <script>
-let userId = null, lastSearchId = null;
-try { userId = localStorage.getItem("hm_user"); } catch (e) {}
+let userId = null, userEmail = "", lastSearchId = null, currentJob = null, jobsById = {}, hasResume = false, tailorFor = null;
+try { userId = localStorage.getItem("hm_user"); userEmail = localStorage.getItem("hm_email") || ""; } catch (e) {}
 
+const $ = id => document.getElementById(id);
+const STATUSES = ["saved", "applied", "interview", "offer", "rejected"];
+
+// ---------- helpers ----------
 async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: opts.body instanceof FormData ? {} : {"Content-Type": "application/json"}, ...opts });
-  if (!r.ok) { const t = await r.text(); throw new Error(t); }
+  const r = await fetch(path, { headers: opts.body instanceof FormData ? {} : { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : (j.error || JSON.stringify(j.detail || j)); } catch (e) {}
+    const err = new Error(msg); err.status = r.status; throw err;
+  }
   return r.json();
 }
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function safeUrl(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } }
+function toast(text, kind = "") {
+  const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = text;
+  $("toasts").appendChild(t); setTimeout(() => t.remove(), 3500);
+}
+function coverage(j) { const m = (j.matched_skills || j.matched || []).length, x = (j.missing_skills || j.missing || []).length; return m + x ? Math.round(100 * m / (m + x)) : null; }
+function ringColor(p) { return p >= 70 ? "var(--good)" : p >= 40 ? "var(--accent)" : "var(--warn)"; }
+function ring(p, cls = "") {
+  if (p == null) return `<div class="ring ${cls}" title="No skill data"><span class="muted">—</span></div>`;
+  return `<div class="ring ${cls}" style="--p:${p};--c:${ringColor(p)}" title="Skill match"><span>${p}%</span></div>`;
+}
+function chips(list, cls) { return (list || []).map(s => `<span class="chip ${cls}">${esc(s)}</span>`).join(""); }
+function copyBtn(text) { return `<button class="btn ghost sm" type="button" data-copy="${esc(text)}" onclick="copyText(this)">Copy</button>`; }
+async function copyText(el) {
+  try { await navigator.clipboard.writeText(el.dataset.copy); toast("Copied to clipboard"); } catch (e) { toast("Couldn't copy", "error"); }
+}
 
+// ---------- auth ----------
 function showApp() {
-  document.getElementById("login").classList.add("hidden");
-  for (const id of ["resumeCard", "searchCard", "chatCard"]) document.getElementById(id).classList.remove("hidden");
-  loadProfile(); loadApps();
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  $("who").textContent = userEmail;
+  loadProfile().then(() => search()); loadApps();
+  if (!$("chatlog").children.length) addMsg("Hi! I can find jobs, explain your fit, and tailor your resume. Try one of the suggestions below.", "bot");
 }
 async function login() {
-  const email = document.getElementById("email").value.trim();
-  if (!email) return;
-  const u = await api("/users", { method: "POST", body: JSON.stringify({ email }) });
-  userId = u.user_id;
-  try { localStorage.setItem("hm_user", userId); } catch (e) {}
-  document.getElementById("who").textContent = u.email;
-  showApp();
+  const email = $("email").value.trim(); if (!email) return;
+  try {
+    const u = await api("/users", { method: "POST", body: JSON.stringify({ email }) });
+    userId = u.user_id; userEmail = u.email;
+    try { localStorage.setItem("hm_user", userId); localStorage.setItem("hm_email", userEmail); } catch (e) {}
+    showApp();
+  } catch (e) { toast("Sign-in failed: " + e.message, "error"); }
 }
+function logout() {
+  try { localStorage.removeItem("hm_user"); localStorage.removeItem("hm_email"); } catch (e) {}
+  location.reload();
+}
+
+// ---------- resume ----------
 async function loadProfile() {
   try {
     const p = await api(`/users/${userId}/profile`);
-    document.getElementById("profile").textContent = "Skills: " + (p.skills || []).join(", ");
-  } catch (e) { document.getElementById("profile").textContent = "No resume yet."; }
+    hasResume = true;
+    $("resumeStatus").textContent = "Uploaded"; $("resumeStatus").className = "badge remote";
+    $("dropText").innerHTML = "<b>Replace resume</b> — drop a new PDF";
+    const parsed = p.parsed || {};
+    $("profile").innerHTML = `
+      ${parsed.summary ? `<p style="margin:0 0 10px;color:var(--ink-2)">${esc(parsed.summary)}</p>` : ""}
+      <div class="muted small" style="margin-bottom:6px">${(p.skills || []).length} skills · ${p.years_experience ?? 0} yrs experience</div>
+      <div class="chips">${chips(p.skills, "")}</div>`;
+  } catch (e) {
+    if (e.status === 404 && /user not found/i.test(e.message)) return logout();
+    hasResume = false;
+    $("resumeStatus").textContent = "Missing"; $("resumeStatus").className = "badge";
+    $("profile").innerHTML = `<div class="callout">Upload your resume to get personalised matches and AI tailoring.</div>`;
+  }
 }
-async function upload() {
-  const f = document.getElementById("resume").files[0];
-  if (!f) return;
-  const fd = new FormData(); fd.append("file", f);
-  document.getElementById("profile").textContent = "Reading your resume...";
-  try { await api(`/users/${userId}/resume`, { method: "POST", body: fd }); loadProfile(); }
-  catch (e) { document.getElementById("profile").textContent = "Upload failed: " + e.message; }
+async function upload(file) {
+  if (!file) return;
+  if (file.type && file.type !== "application/pdf") return toast("Please upload a PDF", "error");
+  const fd = new FormData(); fd.append("file", file);
+  $("dropText").innerHTML = `<span class="spinner"></span> Reading your resume…`;
+  try {
+    await api(`/users/${userId}/resume`, { method: "POST", body: fd });
+    toast("Resume uploaded"); await loadProfile(); search();
+  } catch (e) { toast("Upload failed: " + e.message, "error"); loadProfile(); }
 }
+$("resume").addEventListener("change", e => upload(e.target.files[0]));
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => upload(e.dataTransfer.files[0]));
+
+// ---------- search ----------
 async function search() {
-  const q = encodeURIComponent(document.getElementById("q").value);
-  const remote = document.getElementById("remote").checked;
-  const box = document.getElementById("results");
-  box.innerHTML = "<p class='muted'>Searching...</p>";
-  const res = await api(`/users/${userId}/jobs?q=${q}&remote_only=${remote}`);
-  lastSearchId = res.search_id;
-  if (!res.results.length) { box.innerHTML = `<p class='muted'>${esc(res.message || "No matches.")}</p>`; return; }
-  box.innerHTML = res.results.map(j => `
-    <div class="job">
-      <h3>${esc(j.title)} <span class="muted">#${j.job_id}</span></h3>
-      <div class="muted">${esc(j.company)} · ${esc(j.location || "")}${j.remote ? " · Remote" : ""}</div>
-      <div>${j.matched_skills.map(s => `<span class="chip">${esc(s)}</span>`).join("")}
-           ${j.missing_skills.map(s => `<span class="chip miss">${esc(s)}</span>`).join("")}</div>
-      <div class="row" style="margin-top:6px">
-        <button class="secondary" onclick="openJob(${j.job_id}, '${esc(j.url)}')">Open</button>
-        <button class="secondary" onclick="ask(${j.job_id})">Why am I a fit?</button>
-        <button class="secondary" onclick="track(${j.job_id}, 'applied')">Mark applied</button>
+  const qRaw = $("q").value.trim();
+  const remote = $("remote").checked;
+  $("resultsTitle").textContent = qRaw ? `Results for “${qRaw}”` : "Recommended for you";
+  $("resultsMeta").textContent = "";
+  $("results").innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+  try {
+    const res = await api(`/users/${userId}/jobs?q=${encodeURIComponent(qRaw)}&remote_only=${remote}`);
+    lastSearchId = res.search_id;
+    if (!res.results.length) {
+      $("results").innerHTML = `<div class="card empty"><div class="big">🔎</div>${esc(res.message || "No matches. Try a broader search.")}</div>`;
+      return;
+    }
+    $("resultsMeta").textContent = `${res.results.length} jobs`;
+    res.results.forEach(j => jobsById[j.job_id] = j);
+    $("results").innerHTML = res.results.map(jobCard).join("");
+  } catch (e) {
+    $("results").innerHTML = `<div class="card empty"><div class="big">⚠️</div>Search failed: ${esc(e.message)}</div>`;
+  }
+}
+function jobCard(j) {
+  const url = safeUrl(j.url);
+  return `
+  <article class="card job" onclick="openJob(${j.job_id}, 'details')">
+    <div>
+      <h3>${esc(j.title)}</h3>
+      <div class="meta">${esc(j.company || "Unknown company")}${j.location ? `<span class="dot"></span>${esc(j.location)}` : ""}
+        ${j.remote ? '<span class="badge remote">Remote</span>' : ""}</div>
+      ${j.snippet ? `<div class="snippet">${esc(j.snippet)}</div>` : ""}
+      <div class="chips">${chips(j.matched_skills, "good")}${chips(j.missing_skills, "bad")}</div>
+    </div>
+    <div class="actions" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:center">${ring(coverage(j))}</div>
+      ${applyLink(j.job_id, url, "sm")}
+      <button class="btn soft sm" onclick="openJob(${j.job_id}, 'tailor')">✨ Tailor resume</button>
+    </div>
+  </article>`;
+}
+// A real <a href> opens the original listing reliably (no popup blockers); the click is logged in the background.
+function applyLink(jobId, url, size = "") {
+  if (!url) return `<button class="btn ${size}" disabled title="This job has no valid link">No link</button>`;
+  return `<a class="btn ${size}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" onclick="onApply(${jobId})">Apply ↗</a>`;
+}
+function onApply(jobId) {
+  fetch(`/users/${userId}/jobs/${jobId}/apply`, {
+    method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ search_id: lastSearchId }),
+  }).then(r => { if (r.ok) { toast("Opened the listing — tracked as applied"); loadApps(); if (currentJob?.job_id === jobId) refreshDrawerStatus(); } })
+    .catch(() => {});
+}
+
+// ---------- drawer ----------
+async function openJob(jobId, tab = "tailor") {
+  const base = jobsById[jobId] || { job_id: jobId, title: "Loading…" };
+  currentJob = base;
+  renderDrawerHead(base);
+  $("tab-details").innerHTML = `<div class="loading-box"><span class="spinner"></span></div>`;
+  $("tab-fit").innerHTML = fitIntro();
+  $("tab-tailor").innerHTML = tailorIntro();
+  tailorFor = null;
+  $("drawer").classList.add("open"); $("scrim").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false");
+  setTab(tab);
+  api(`/users/${userId}/events`, { method: "POST", body: JSON.stringify({ job_id: jobId, search_id: lastSearchId || "ui", event: "click" }) }).catch(() => {});
+  try {
+    const d = await api(`/users/${userId}/jobs/${jobId}`);
+    if (currentJob.job_id !== jobId) return;
+    currentJob = d; jobsById[jobId] = { ...base, ...d };
+    renderDrawerHead(d); renderDetails(d);
+  } catch (e) { $("tab-details").innerHTML = `<div class="callout">Couldn't load this job: ${esc(e.message)}</div>`; }
+}
+function closeDrawer() {
+  $("drawer").classList.remove("open"); $("scrim").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true");
+  currentJob = null;
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+function setTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  ["tailor", "details", "fit"].forEach(n => $("tab-" + n).classList.toggle("hidden", n !== name));
+  if (name === "tailor" && currentJob && tailorFor !== currentJob.job_id) runTailor(false);  // generate on demand
+}
+function renderDrawerHead(j) {
+  const url = safeUrl(j.url), status = j.application_status;
+  $("drawerHead").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
+      <div>
+        <div class="muted small">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}${j.remote ? ' · <span class="badge remote">Remote</span>' : ""}</div>
+        <h2>${esc(j.title)}</h2>
+        ${status ? `<span class="badge status">${esc(status)}</span>` : ""}
       </div>
-    </div>`).join("");
+      <button class="btn ghost icon" onclick="closeDrawer()" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-actions">
+      ${applyLink(j.job_id, url)}
+      ${status ? "" : `<button class="btn ghost" onclick="track(${j.job_id}, 'saved')">☆ Save</button>`}
+      ${url ? `<span class="muted small" style="align-self:center">Opens the original listing on ${esc(new URL(url).hostname)}</span>` : ""}
+    </div>`;
 }
-async function openJob(jobId, url) {
-  api(`/users/${userId}/events`, { method: "POST", body: JSON.stringify({ job_id: jobId, search_id: lastSearchId, event: "click" }) });
-  window.open(url, "_blank", "noopener");
+async function refreshDrawerStatus() {
+  if (!currentJob) return;
+  try { const d = await api(`/users/${userId}/jobs/${currentJob.job_id}`); currentJob = d; renderDrawerHead(d); } catch (e) {}
 }
+function renderDetails(d) {
+  const p = coverage(d);
+  $("tab-details").innerHTML = `
+    <div class="score-row">${ring(p, "lg")}<div><b>Skill match</b><div class="muted small">${(d.matched || []).length} of ${(d.matched || []).length + (d.missing || []).length} listed skills found on your resume</div></div></div>
+    ${(d.matched || []).length ? `<div class="section-label">You have</div><div class="chips">${chips(d.matched, "good")}</div>` : ""}
+    ${(d.missing || []).length ? `<div class="section-label">Missing from your resume</div><div class="chips">${chips(d.missing, "bad")}</div>` : ""}
+    <div class="section-label">Description</div>
+    <div class="desc">${esc(d.description || "No description provided.")}</div>`;
+}
+
+// ---------- AI tailoring ----------
+function tailorIntro() {
+  if (!hasResume) return `<div class="callout">Upload your resume first (left panel) and I'll tailor it to this job.</div>`;
+  return `<div class="loading-box"><span class="spinner"></span>Comparing your resume with this job…<span class="small">This takes about 10–20 seconds.</span></div>`;
+}
+async function runTailor(refresh) {
+  if (!hasResume || !currentJob) return;
+  const jobId = currentJob.job_id;
+  tailorFor = jobId;
+  $("tab-tailor").innerHTML = tailorIntro();
+  try {
+    const t = await api(`/users/${userId}/jobs/${jobId}/tailor${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+    if (currentJob?.job_id !== jobId) return;
+    renderTailor(t);
+  } catch (e) {
+    if (currentJob?.job_id !== jobId) return;
+    tailorFor = null;
+    $("tab-tailor").innerHTML = `<div class="callout">⚠️ ${esc(e.message)}</div>
+      <div style="margin-top:12px"><button class="btn" onclick="runTailor(true)">Try again</button></div>`;
+  }
+}
+function renderTailor(t) {
+  const list = (items, cls) => items?.length ? `<ul class="list ${cls}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="muted small">Nothing here.</div>`;
+  $("tab-tailor").innerHTML = `
+    <div class="card" style="display:flex;gap:16px;align-items:center">
+      ${ring(Math.max(0, Math.min(100, t.match_score)), "lg")}
+      <div style="flex:1"><div class="muted small">AI fit score</div><div style="font-weight:600">${esc(t.verdict)}</div></div>
+      <button class="btn ghost sm" onclick="runTailor(true)" title="Generate new suggestions">↻ Regenerate</button>
+    </div>
+
+    ${t.suggested_summary ? `<div class="section-label">Tailored summary</div>
+      <div class="quote"><span>${esc(t.suggested_summary)}</span>${copyBtn(t.suggested_summary)}</div>` : ""}
+
+    ${(t.bullet_rewrites || []).length ? `<div class="section-label">Rewrite these bullets</div>
+      ${t.bullet_rewrites.map(b => `
+        <div class="rewrite">
+          <div class="before">${esc(b.original)}</div>
+          <div class="after"><span>${esc(b.suggested)}</span>${copyBtn(b.suggested)}</div>
+          <div class="why">${esc(b.reason)}</div>
+        </div>`).join("")}` : ""}
+
+    ${(t.keywords_to_add || []).length ? `<div class="section-label">Keywords to add <span style="text-transform:none;letter-spacing:0;font-weight:400">(click to copy)</span></div>
+      <div class="chips">${t.keywords_to_add.map(k => `<button class="chip accent" data-copy="${esc(k)}" onclick="copyText(this)">+ ${esc(k)}</button>`).join("")}</div>` : ""}
+
+    <div class="section-label">What already matches</div>${list(t.strengths, "good")}
+    <div class="section-label">Gaps to address</div>${list(t.gaps, "bad")}
+    ${(t.section_tips || []).length ? `<div class="section-label">Structure tips</div>${list(t.section_tips, "tip")}` : ""}
+
+    <div class="callout" style="margin-top:18px">Only add what's true. Fill in any <b>[X]</b> placeholders with your real numbers, then hit <b>Apply ↗</b> above.</div>`;
+}
+
+// ---------- why I fit (RAG) ----------
+function fitIntro() {
+  return `<div class="callout">Ask anything about how your resume matches this job. Answers cite the job post [J] and your resume [R].</div>
+    <form style="display:flex;gap:8px;margin-top:12px" onsubmit="event.preventDefault(); askFit()">
+      <input id="fitq" class="input" value="Why am I a good fit for this job?">
+      <button class="btn" type="submit">Ask</button>
+    </form><div id="fitAnswer" style="margin-top:14px"></div>`;
+}
+async function askFit() {
+  const jobId = currentJob.job_id, question = $("fitq").value.trim() || "Why am I a good fit for this job?";
+  $("fitAnswer").innerHTML = `<div class="loading-box"><span class="spinner"></span></div>`;
+  try {
+    const r = await api(`/users/${userId}/jobs/${jobId}/fit`, { method: "POST", body: JSON.stringify({ question }) });
+    if (currentJob?.job_id !== jobId) return;
+    $("fitAnswer").innerHTML = `<div class="card msg bot" style="max-width:none">${md(r.answer)}</div>
+      ${(r.sources || []).length ? `<div class="section-label">Sources</div><ul class="list tip">${r.sources.map(s => `<li><b>${esc(s.id)}</b> <span class="muted">${esc(s.text.slice(0, 220))}…</span></li>`).join("")}</ul>` : ""}`;
+  } catch (e) { $("fitAnswer").innerHTML = `<div class="callout">⚠️ ${esc(e.message)}</div>`; }
+}
+
+// ---------- applications ----------
 async function track(jobId, status) {
-  await api(`/users/${userId}/applications`, { method: "POST", body: JSON.stringify({ job_id: jobId, status }) });
-  loadApps();
+  try {
+    await api(`/users/${userId}/applications`, { method: "POST", body: JSON.stringify({ job_id: jobId, status }) });
+    toast(status === "saved" ? "Saved to your applications" : `Marked as ${status}`);
+    loadApps(); if (currentJob?.job_id === jobId) refreshDrawerStatus();
+  } catch (e) { toast(e.message, "error"); }
 }
 async function loadApps() {
-  const apps = await api(`/users/${userId}/applications`);
-  document.getElementById("apps").innerHTML = apps.length
-    ? apps.map(a => `<div>#${a.job_id} ${esc(a.title)} · <b>${esc(a.status)}</b></div>`).join("")
-    : "None yet.";
+  try {
+    const apps = await api(`/users/${userId}/applications`);
+    $("appCount").textContent = apps.length ? apps.length : "";
+    $("apps").innerHTML = apps.length ? apps.map(a => {
+      const url = safeUrl(a.url);
+      return `<div class="app-row">
+        <div style="min-width:0">
+          <div class="t" onclick="openJob(${a.job_id}, 'details')" title="${esc(a.title)}">${esc(a.title)}</div>
+          <div class="c">${esc(a.company || "")}${url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">listing ↗</a>` : ""}</div>
+        </div>
+        <select class="input" onchange="track(${a.job_id}, this.value)" aria-label="Status">
+          ${STATUSES.map(s => `<option value="${s}" ${s === a.status ? "selected" : ""}>${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}
+        </select>
+      </div>`;
+    }).join("") : `<div class="muted small">Jobs you save or apply to show up here.</div>`;
+  } catch (e) { $("apps").innerHTML = `<div class="muted small">Couldn't load applications.</div>`; }
+}
+
+// ---------- chat ----------
+function toggleChat(open) { $("chat").classList.toggle("hidden", !open); $("fab").classList.toggle("hidden", open); if (open) $("chatin").focus(); }
+// Minimal, safe markdown: escape first, then format.
+function md(text) {
+  let h = esc(text);
+  h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`);
+  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, p, u) => `${p}<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  h = h.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  return h.split(/\n{2,}/).map(block => {
+    const lines = block.split("\n");
+    if (lines.every(l => /^\s*([-*]|\d+\.)\s+/.test(l))) return `<ul>${lines.map(l => `<li>${l.replace(/^\s*([-*]|\d+\.)\s+/, "")}</li>`).join("")}</ul>`;
+    return `<p>${block.replace(/\n/g, "<br>")}</p>`;
+  }).join("");
 }
 function addMsg(text, who) {
-  const log = document.getElementById("chatlog");
-  const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text;
-  log.appendChild(d); log.scrollTop = log.scrollHeight;
+  const d = document.createElement("div"); d.className = "msg " + who;
+  if (who === "bot") d.innerHTML = md(text); else d.textContent = text;
+  $("chatlog").appendChild(d); $("chatlog").scrollTop = $("chatlog").scrollHeight;
+  return d;
 }
 async function send(textOverride) {
-  const input = document.getElementById("chatin");
-  const message = textOverride || input.value.trim();
-  if (!message) return;
-  input.value = ""; addMsg(message, "user");
+  const input = $("chatin");
+  const message = (textOverride || input.value).trim(); if (!message) return;
+  input.value = ""; $("suggest").classList.add("hidden");
+  addMsg(message, "user");
+  const pending = addMsg("…", "bot"); pending.innerHTML = '<span class="spinner"></span>';
   try {
     const r = await api("/chat", { method: "POST", body: JSON.stringify({ user_id: userId, message }) });
-    addMsg(r.reply, "bot"); loadApps();
-  } catch (e) { addMsg("Error: " + e.message, "bot"); }
+    pending.innerHTML = md(r.reply); loadApps();
+  } catch (e) { pending.textContent = "Error: " + e.message; }
+  $("chatlog").scrollTop = $("chatlog").scrollHeight;
 }
-function ask(jobId) { send(`Why am I a good fit for job #${jobId}? Use my resume and cite sources.`); }
 
-if (userId) showApp();
+if (userId) showApp(); else $("login").classList.remove("hidden");
 </script>
 </body>
 </html>
