@@ -8,6 +8,7 @@ from langchain_core.tools import tool
 
 from app import services
 from app.db import SessionLocal
+from app.visa import LABELS
 
 
 def _uid(config: RunnableConfig) -> uuid.UUID:
@@ -35,19 +36,24 @@ def location_label(location: str | None, remote: bool) -> str:
 
 
 @tool
-async def search_jobs(query: str, config: RunnableConfig, location: str = "", remote_only: bool = False) -> str:
+async def search_jobs(query: str, config: RunnableConfig, location: str = "", remote_only: bool = False,
+                      visa_sponsorship: bool = False) -> str:
     """Search live job postings, ranked for this user. Pass an empty query to get personalised recommendations
     based on the user's resume. Keep the level and skills the user asked for in the query
     (e.g. "python internship") and ALWAYS pass a city or country they mention as location (e.g. "Berlin").
+    Set visa_sponsorship=True whenever the user needs a visa or sponsorship, and only then.
     These are applied as filters. If nothing meets them all, "message" says which were ignored. Returns job_id, title, company, location, matched and missing skills."""
     async with SessionLocal() as s:
         res = await services.search_for_user(s, _uid(config), query, limit=8, remote_only=remote_only,
-                                             location=location)
+                                             location=location, visa_only=visa_sponsorship)
     for r in res["results"]:
         r.pop("snippet", None)
         r["location"] = location_label(r["location"], r["remote"])
         if via := r.pop("via"):  # these sources must be credited wherever their jobs are shown
             r["company"] = f"{r['company']} (via {via})"
+        visa = LABELS.get(r.pop("visa"))
+        if visa or visa_sponsorship:  # say it outright when they asked, or the model may imply there is sponsorship
+            r["visa"] = visa or "Visa sponsorship not mentioned"
     return _dump(res)
 
 

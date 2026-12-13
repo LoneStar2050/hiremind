@@ -137,6 +137,9 @@ Then open:
 
 Try asking the assistant:
 - "Find me remote LLM engineering internships"
+- "Software engineer jobs in London with visa sponsorship" (works in the search box too; read from the wording of
+  each post by `app/visa.py`, and most posts don't say, so confirm with the employer)
+- "Fresher jobs in New Zealand" (titles that say junior, graduate or entry level come first)
 - "What skills am I missing for job #12?"
 - "Why am I a good fit for #12?"
 - "I applied to #12, track it" → then start a new chat and ask "what have I applied to?" (long-term memory)
