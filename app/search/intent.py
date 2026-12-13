@@ -39,6 +39,7 @@ class Place:
 
 # Places with several spellings, countries, and places people ask for that our sources may not cover.
 _PLACES = [
+    Place(("new zealand", "nz", "aotearoa")), Place(("australia",)),
     Place(("united kingdom", "uk", "england", "scotland", "wales", "great britain"), "arbeitnow.co.uk"),
     Place(("france",), "arbeitnow.fr"),
     Place(("netherlands", "the netherlands", "nederland", "holland"), "arbeitnow.nl"),

@@ -43,3 +43,8 @@ def test_plain_query_has_no_filters():
 def test_clean_place():
     assert clean_place("Berlin, Germany") == "berlin"
     assert clean_place("Remote") == clean_place("") == ""
+
+
+def test_nz_means_new_zealand():
+    assert "new zealand" in parse_query("software engineer NZ", PLACES).place_info.names
+    assert parse_query("jobs in New Zealand", PLACES).place == "new zealand"

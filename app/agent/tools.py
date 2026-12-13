@@ -46,6 +46,8 @@ async def search_jobs(query: str, config: RunnableConfig, location: str = "", re
     for r in res["results"]:
         r.pop("snippet", None)
         r["location"] = location_label(r["location"], r["remote"])
+        if via := r.pop("via"):  # these sources must be credited wherever their jobs are shown
+            r["company"] = f"{r['company']} (via {via})"
     return _dump(res)
 
 
