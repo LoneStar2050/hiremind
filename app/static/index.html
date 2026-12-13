@@ -70,9 +70,13 @@
   .features b { display: block; color: var(--ink); margin-bottom: 2px; }
 
   /* ---------- resume ---------- */
-  .drop { border: 1.5px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; cursor: pointer; transition: .15s; background: var(--surface-2); }
+  .drop { display: block; position: relative; border: 1.5px dashed var(--muted); border-radius: 12px; padding: 18px; text-align: center; cursor: pointer; transition: .15s; background: var(--surface-2); }
   .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .drop input { display: none; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; } /* hidden, but still reachable by keyboard */
+  .drop:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .drop .btn { width: 100%; margin: 10px 0 8px; }
+  .drop.busy { pointer-events: none; }
+  .drop.busy .btn { opacity: .55; }
   .drop .big { font-size: 22px; }
 
   /* ---------- chips ---------- */
@@ -213,8 +217,8 @@
         <label class="drop" id="drop">
           <input type="file" id="resume" accept="application/pdf">
           <div class="big">📄</div>
-          <div id="dropText"><b>Drop your PDF</b> or click to upload</div>
-          <div class="muted small">PDF, up to 5 MB</div>
+          <span class="btn" id="uploadBtn">Upload resume</span>
+          <div class="muted small">or drop a PDF here, up to 5 MB</div>
         </label>
         <div id="profile" class="small" style="margin-top:12px"></div>
       </div>
@@ -342,7 +346,7 @@ async function loadProfile() {
     const p = await api(`/users/${userId}/profile`);
     hasResume = true;
     $("resumeStatus").textContent = "Uploaded"; $("resumeStatus").className = "badge remote";
-    $("dropText").innerHTML = "<b>Replace resume</b> — drop a new PDF";
+    $("uploadBtn").textContent = "Replace resume";
     const parsed = p.parsed || {};
     $("profile").innerHTML = `
       ${parsed.summary ? `<p style="margin:0 0 10px;color:var(--ink-2)">${esc(parsed.summary)}</p>` : ""}
@@ -352,6 +356,7 @@ async function loadProfile() {
     if (e.status === 404 && /user not found/i.test(e.message)) return logout();
     hasResume = false;
     $("resumeStatus").textContent = "Missing"; $("resumeStatus").className = "badge";
+    $("uploadBtn").textContent = "Upload resume";
     $("profile").innerHTML = `<div class="callout">Upload your resume to get personalised matches and AI tailoring.</div>`;
   }
 }
@@ -359,11 +364,12 @@ async function upload(file) {
   if (!file) return;
   if (file.type && file.type !== "application/pdf") return toast("Please upload a PDF", "error");
   const fd = new FormData(); fd.append("file", file);
-  $("dropText").innerHTML = `<span class="spinner"></span> Reading your resume…`;
+  $("uploadBtn").innerHTML = `<span class="spinner"></span> Reading your resume…`; drop.classList.add("busy");
   try {
     await api(`/users/${userId}/resume`, { method: "POST", body: fd });
     toast("Resume uploaded"); await loadProfile(); search();
-  } catch (e) { toast("Upload failed: " + e.message, "error"); loadProfile(); }
+  } catch (e) { toast("Upload failed: " + e.message, "error"); await loadProfile(); }
+  finally { drop.classList.remove("busy"); $("resume").value = ""; } // reset, so the same file can be picked again
 }
 $("resume").addEventListener("change", e => upload(e.target.files[0]));
 const drop = $("drop");
