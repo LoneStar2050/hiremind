@@ -95,8 +95,9 @@ async def ai_limit(request: Request) -> None:
 
 
 def visitor_address(request: Request) -> str:
-    if settings.trust_cloudflare_ip and (ip := request.headers.get("cf-connecting-ip")):
-        return ip
+    # Tunnels put the address they saw last; anything before it came from the visitor and could be made up.
+    if settings.trust_proxy_ip and (seen := request.headers.get("x-forwarded-for")):
+        return seen.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
