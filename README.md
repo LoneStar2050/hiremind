@@ -306,7 +306,7 @@ then run `docker compose up -d`:
 | `MAX_ACCOUNTS` | Most accounts that can exist (20) |
 | `AI_BUDGET_USD` | Most each person can spend on AI, in total (0.50). Checked before every call in `app/budget.py` |
 | `RATE_LIMIT`, `AI_RATE_LIMIT` | Requests per person |
-| `TRUST_CLOUDFLARE_IP` | `true` only behind a Cloudflare tunnel, so sign-in limits see each visitor's real address |
+| `TRUST_PROXY_IP` | `true` only behind a tunnel (Cloudflare or Tailscale), so sign-in limits see each visitor's real address |
 
 The most AI can cost you is `MAX_ACCOUNTS` × `AI_BUDGET_USD`. The app can't check that two accounts belong to two
 different people, so set a spending limit with your AI provider too. If you change `PRIMARY_MODEL`, add its price to
