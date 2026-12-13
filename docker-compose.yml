@@ -6,12 +6,14 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     PRELOAD_MODELS: "true"                  # only the api reads this
   volumes:
-    - hf_cache:/root/.cache/huggingface   # downloaded models survive rebuilds
+    - model_cache:/home/app/.cache/huggingface   # downloaded models survive rebuilds
     - ./models:/app/models                # trained LightGBM ranker
     - ./uploads:/app/uploads
   depends_on:
     db: { condition: service_healthy }
     redis: { condition: service_started }
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
 
 services:
@@ -37,7 +39,8 @@ services:
   api:
     <<: *app
     command: sh -c "python -m scripts.init_db && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1"
-    ports: ["8000:8000"]
+    # Only reachable from this machine; tunnels and Caddy run here too. API_BIND=0.0.0.0 opens it to the network.
+    ports: ["${API_BIND:-127.0.0.1}:8000:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
@@ -50,8 +53,8 @@ services:
 
   beat:
     <<: *app
-    command: celery -A app.workers.celery_app beat -l info
+    command: celery -A app.workers.celery_app beat -l info -s /tmp/celerybeat-schedule
 
 volumes:
   pgdata:
-  hf_cache:
+  model_cache:

@@ -274,7 +274,7 @@ EC2 → Launch instance:
 - AMI: **Ubuntu 24.04**; type: **t3.medium**; storage: **30 GB**
 - Key pair: create one, download the `.pem`
 - Security group: allow **SSH 22 from My IP**, **HTTP 80** and **HTTPS 443 from anywhere**
-  (and temporarily **8000** to test)
+  (and temporarily **8000** to test, with `API_BIND=0.0.0.0` in `.env`)
 - Advanced → IAM instance profile: `hiremind-ec2-role`
 
 ### 13.4 Set up the server
@@ -294,7 +294,7 @@ Open `http://<EC2-PUBLIC-IP>:8000` in your browser.
 ### 13.5 Domain + HTTPS (recommended before sharing)
 Point a domain (or a free subdomain) at the EC2 IP, then install **Caddy** on the server; a two-line
 `Caddyfile` (`yourdomain.com` / `reverse_proxy localhost:8000`) gives you automatic HTTPS. Then close port 8000
-in the security group.
+in the security group and remove `API_BIND` from `.env`.
 
 ### 13.6 Accounts and limits before you share it
 People sign up with an email, a password and the invite code, and can only open their own account. Set these in `.env`,
@@ -307,6 +307,7 @@ then run `docker compose up -d`:
 | `AI_BUDGET_USD` | Most each person can spend on AI, in total (0.50). Checked before every call in `app/budget.py` |
 | `RATE_LIMIT`, `AI_RATE_LIMIT` | Requests per person |
 | `TRUST_PROXY_IP` | `true` only behind a tunnel (Cloudflare or Tailscale), so sign-in limits see each visitor's real address |
+| `API_BIND` | Port 8000 is only reachable from the same machine. `0.0.0.0` opens it to the network |
 
 The most AI can cost you is `MAX_ACCOUNTS` × `AI_BUDGET_USD`. The app can't check that two accounts belong to two
 different people, so set a spending limit with your AI provider too. If you change `PRIMARY_MODEL`, add its price to
