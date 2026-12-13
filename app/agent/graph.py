@@ -21,6 +21,7 @@ from app.agent.tools import TOOLS
 from app.db import SessionLocal
 from app.llm import text_of, tool_llm
 from app.models import Job
+from app.visa import LABELS, visa_sponsorship
 
 log = logging.getLogger(__name__)
 
@@ -62,18 +63,39 @@ def insert_job_ids(reply: str, ids_by_url: dict[str, int]) -> str:
     return "\n".join(fix_line(line) for line in reply.split("\n"))
 
 
-async def ensure_job_ids(reply: str) -> str:
-    """The model sometimes forgets the IDs, and users need them to ask about a job ("tailor for #12")."""
+_LIST_ITEM = re.compile(r"\s*(?:\d+[.)]|[-*•])\s")
+# A label the model wrote as its own part of the line: ", Visa sponsorship" but not "we offer visa sponsorship"
+_WRITTEN_LABEL = re.compile(
+    r"\s*[,;:–—(-]\s*\**(?:" + "|".join(sorted(LABELS.values(), key=len, reverse=True)) + r")\**\)?(?=\s*(?:[.,;–—(-]|$))",
+    re.IGNORECASE)
+
+
+def insert_visa_labels(reply: str, labels_by_url: dict[str, str | None]) -> str:
+    """End each listed job's line with what its post says about visas, replacing whatever label the model wrote."""
+    def fix_line(line: str) -> str:
+        links = [m for m in _URL.finditer(line) if m[1].rstrip(".,;:!?*") in labels_by_url]
+        if len(links) != 1 or not _LIST_ITEM.match(line):
+            return line
+        label = labels_by_url[links[0][1].rstrip(".,;:!?*")]
+        rest = _WRITTEN_LABEL.sub("", line[links[0].end():]).rstrip()
+        return line[:links[0].end()] + rest + (f" ({label})" if label else "")
+    return "\n".join(fix_line(line) for line in reply.split("\n"))
+
+
+async def add_job_facts(reply: str) -> str:
+    """The model sometimes forgets job IDs, which users need to ask about a job ("tailor for #12"), and visa labels,
+    which matter too much to leave out or get wrong."""
     urls = {m[1].rstrip(".,;:!?*") for m in _URL.finditer(reply)}
     if not urls:
         return reply
     try:
         async with SessionLocal() as s:
-            rows = (await s.execute(select(Job.url, Job.id).where(Job.url.in_(urls)))).all()
-    except Exception as e:  # noqa: BLE001  a reply without IDs is better than no reply
-        log.warning("could not add job ids: %s", e)
+            rows = (await s.execute(select(Job.url, Job.id, Job.description).where(Job.url.in_(urls)))).all()
+    except Exception as e:  # noqa: BLE001  a reply without these is better than no reply
+        log.warning("could not add job facts: %s", e)
         return reply
-    return insert_job_ids(reply, {url: job_id for url, job_id in rows})
+    reply = insert_job_ids(reply, {url: job_id for url, job_id, _ in rows})
+    return insert_visa_labels(reply, {url: LABELS.get(visa_sponsorship(text)) for url, _, text in rows})
 
 
 def build_graph(checkpointer):
@@ -87,7 +109,7 @@ def build_graph(checkpointer):
                                 start_on="human", include_system=False)
         response = await llm.ainvoke([SystemMessage(SYSTEM_PROMPT.format(memory=memory)), *history], config)
         if not response.tool_calls:  # final answer, not a tool request
-            response = response.model_copy(update={"content": await ensure_job_ids(text_of(response))})
+            response = response.model_copy(update={"content": await add_job_facts(text_of(response))})
         return {"messages": [response]}
 
     graph = StateGraph(MessagesState)
