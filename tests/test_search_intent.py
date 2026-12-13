@@ -1,6 +1,6 @@
 import pytest
 
-from app.search.intent import build_filters, clean_place, parse_query
+from app.search.intent import build_filters, clean_place, is_entry_level, parse_query
 
 PLACES = {"berlin": 273, "amsterdam": 118, "remote": 60, "essen": 2, "nice": 9}
 
@@ -48,3 +48,24 @@ def test_clean_place():
 def test_nz_means_new_zealand():
     assert "new zealand" in parse_query("software engineer NZ", PLACES).place_info.names
     assert parse_query("jobs in New Zealand", PLACES).place == "new zealand"
+
+
+@pytest.mark.parametrize("query, visa, text", [
+    ("software engineer jobs with visa sponsorship", True, "software engineer"),
+    ("data analyst that sponsors visas in Berlin", True, "data analyst"),
+    ("python developer, no visa sponsorship needed", False, "python developer"),
+    ("sponsorship manager", False, "sponsorship manager"),
+    ("payments analyst at visa", False, "payments analyst visa"),
+])
+def test_visa(query, visa, text):
+    i = parse_query(query, PLACES)
+    assert (i.visa, i.text) == (visa, text)
+    assert ("visa sponsorship" in build_filters(i, [1])) == visa
+
+
+def test_entry_level_titles():
+    assert parse_query("new grad python jobs").level == parse_query("early career designer").level == "junior"
+    for title in ("Junior Software Engineer", "Commercial Graduate", "Associate Software Engineer"):
+        assert is_entry_level(title)
+    for title in ("Graduate Talent Partner", "Early Career Recruiter", "Software Engineer", "Senior Associate Engineer"):
+        assert not is_entry_level(title)
