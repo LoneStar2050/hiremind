@@ -21,5 +21,7 @@ def test_visitor_address_ignores_made_up_part(monkeypatch):
     request = Request({"type": "http", "client": ("172.18.0.1", 1), "headers": [(b"x-forwarded-for", b"9.9.9.9, 203.0.113.7")]})
     monkeypatch.setattr(settings, "trust_proxy_ip", True)
     assert visitor_address(request) == "203.0.113.7"
+    request.scope["headers"] = [(b"x-forwarded-for", b"2001:db8:1:2:3:4:5:6")]
+    assert visitor_address(Request(request.scope)) == "2001:db8:1:2::/64"
     monkeypatch.setattr(settings, "trust_proxy_ip", False)
     assert visitor_address(request) == "172.18.0.1"

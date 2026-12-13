@@ -1,6 +1,7 @@
 """FastAPI entry point. Run locally with:  uvicorn app.main:app --reload"""
 
 import asyncio
+import ipaddress
 import logging
 import time
 import uuid
@@ -23,9 +24,11 @@ from app.extraction import extract_resume
 from app.limits import TooManyRequests, hit
 from app.llm import text_of
 from app.models import UserProfile
+from app.pdf_text import UnreadablePdf, pdf_to_text
+from app.protect import Protect
 from app.schemas import ApplicationIn, ApplyIn, ChatIn, EventIn, FitIn, SignInIn, SignUpIn
 from app.search.rerank import warm_up
-from app.storage import pdf_to_text, save_resume
+from app.storage import save_resume
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -97,8 +100,14 @@ async def ai_limit(request: Request) -> None:
 def visitor_address(request: Request) -> str:
     # Tunnels put the address they saw last; anything before it came from the visitor and could be made up.
     if settings.trust_proxy_ip and (seen := request.headers.get("x-forwarded-for")):
-        return seen.split(",")[-1].strip()
-    return request.client.host if request.client else "unknown"
+        address = seen.split(",")[-1].strip()
+    else:
+        address = request.client.host if request.client else "unknown"
+    try:  # one IPv6 connection comes with a whole /64 of addresses, so count those as one visitor
+        ip = ipaddress.ip_address(address)
+        return str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else address
+    except ValueError:
+        return address
 
 
 app = FastAPI(
@@ -141,6 +150,9 @@ async def log_requests(request: Request, call_next):
     )
     response.headers["X-Request-ID"] = rid
     return response
+
+
+app.add_middleware(Protect)  # added last, so it runs first
 
 
 @app.exception_handler(services.NotFound)
@@ -190,8 +202,10 @@ async def _signed_in(request: Request, response: Response, session: AsyncSession
 
 async def _limit_sign_in(request: Request, email: str) -> None:
     most, window = settings.sign_in_rate_limit.split("/")
-    await hit("signin", email.strip().lower(), settings.sign_in_rate_limit)
-    await hit("signin-from", visitor_address(request), f"{int(most) * 5}/{window}")
+    visitor = visitor_address(request)
+    await hit("signin-from", visitor, f"{int(most) * 5}/{window}")
+    # Per email and address: with the email alone, anyone could lock somebody else out by guessing wrong
+    await hit("signin", f"{email.strip().lower()}:{visitor}", settings.sign_in_rate_limit)
 
 
 @app.post("/auth/signup")
@@ -233,8 +247,8 @@ async def upload_resume(
     if not data.startswith(b"%PDF"):
         raise HTTPException(400, "please upload a PDF")
     try:
-        resume_text = pdf_to_text(data)
-    except Exception as e:  # noqa: BLE001  damaged or password-protected
+        resume_text = await pdf_to_text(data)
+    except UnreadablePdf as e:  # damaged, password-protected, or too much work to read
         log.warning("unreadable PDF: %s", e)
         raise HTTPException(400, "couldn't open this PDF. Is it damaged or password-protected?")
     if len(resume_text) < 200:

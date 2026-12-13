@@ -182,3 +182,41 @@ def test_ai_call_without_a_person_is_refused(client):
 def test_unknown_models_count_as_expensive():
     assert budget.cost("gpt-4o-mini-2024-07-18", 1_000_000, 1_000_000) == Decimal("0.75")
     assert budget.cost("something-new", 1_000_000, 0) == 10
+
+
+# ---------------- protection ----------------
+def test_large_requests_are_refused_before_sign_in(client):
+    client.cookies.clear()
+    assert client.post("/chat", content=b"x" * 100_000).status_code == 413
+    chunks = (b"x" * 10_000 for _ in range(10))  # sent without a length
+    assert client.post("/chat", content=chunks, headers={"content-type": "application/json"}).status_code in (400, 413)
+    url = f"/users/{uuid.uuid4()}/resume"
+    assert client.post(url, files={"file": ("cv.pdf", b"x" * (settings.max_resume_mb + 1) * 1024 ** 2)}).status_code == 413
+    assert client.post(url, files={"file": ("cv.pdf", b"x" * 1024 ** 2)}).status_code == 401  # a normal size gets through
+
+
+def test_nobody_can_lock_somebody_else_out(client, person, monkeypatch):
+    monkeypatch.setattr(settings, "trust_proxy_ip", True)
+    email = person().json()["email"]
+    monkeypatch.setattr(settings, "sign_in_rate_limit", "3/day")
+
+    def sign_in(password, address):
+        return client.post("/auth/signin", json={"email": email, "password": password},
+                           headers={"x-forwarded-for": address}).status_code
+    attacker, owner = (str(uuid.uuid4()) for _ in range(2))
+    assert [sign_in("guess", attacker) for _ in range(4)] == [401, 401, 401, 429]
+    assert sign_in(PASSWORD, owner) == 200
+
+
+def test_browser_protection_headers(client):
+    for path in ("/", "/auth/me"):
+        headers = client.get(path).headers
+        assert headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in headers["content-security-policy"]
+
+
+def test_pdf_that_takes_too_long(client, person, monkeypatch):
+    from app import pdf_text
+    monkeypatch.setattr(pdf_text, "TIMEOUT", 0.001)
+    uid = person().json()["user_id"]
+    r = client.post(f"/users/{uid}/resume", files={"file": ("cv.pdf", b"%PDF-1.4", "application/pdf")})
+    assert r.status_code == 400

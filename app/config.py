@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     # API
     rate_limit: str = "30/minute"         # per person
     ai_rate_limit: str = "10/minute"      # per person, for requests that use AI
-    sign_in_rate_limit: str = "10/15 minutes"   # tries per email, and five times that per address
+    sign_in_rate_limit: str = "10/15 minutes"   # tries per email from one address, and five times that per address
     # Behind a tunnel every visitor seems to share one address. Turn this on there (and only there, because
     # otherwise visitors could fake it) to read the real one.
     trust_proxy_ip: bool = False
