@@ -64,7 +64,9 @@
   .hero h1 { font-size: 34px; letter-spacing: -.02em; margin: 18px 0 8px; }
   .hero p { color: var(--ink-2); margin: 0 0 24px; }
   .hero .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 26px; margin: 0 auto; }
-  .hero form { display: flex; gap: 8px; }
+  .hero form { display: flex; flex-direction: column; gap: 10px; max-width: 340px; margin: 0 auto; }
+  .hero form .btn { justify-content: center; }
+  .hero form .callout { text-align: left; }
   .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 28px; text-align: left; }
   .features div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 13px; color: var(--ink-2); }
   .features b { display: block; color: var(--ink); margin-bottom: 2px; }
@@ -191,9 +193,14 @@
   <div class="logo">✦</div>
   <h1>Find jobs that fit you.</h1>
   <p>Upload your resume, get ranked live job matches, and let AI tailor your resume to each role before you apply.</p>
-  <form onsubmit="event.preventDefault(); login()">
-    <input id="email" class="input" type="email" placeholder="you@college.edu" autocomplete="email" required>
-    <button class="btn" type="submit">Get started</button>
+  <form class="signin" onsubmit="event.preventDefault(); login()">
+    <input id="email" class="input" type="email" placeholder="you@college.edu" aria-label="Email" autocomplete="username" required>
+    <input id="password" class="input" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+    <input id="invite" class="input hidden" placeholder="Invite code" aria-label="Invite code" autocomplete="off">
+    <button class="btn" type="submit" id="loginBtn">Sign in</button>
+    <div id="loginError" class="callout hidden" role="alert"></div>
+    <button class="btn ghost sm" type="button" id="modeBtn" onclick="setSignUp(!signingUp)">New here? Create an account</button>
+    <div id="signupNote" class="muted small hidden">Your resume is stored on this site's server, and its text is sent to OpenAI to read and tailor it.</div>
   </form>
   <div class="features">
     <div><b>Smart matching</b>Hybrid search ranked to your skills.</div>
@@ -207,6 +214,7 @@
   <header class="top">
     <div class="brand"><div class="logo">✦</div>HireMind</div>
     <div class="spacer"></div>
+    <span class="muted small" id="credit"></span>
     <span class="muted small" id="who"></span>
     <button class="btn ghost sm" onclick="logout()">Sign out</button>
   </header>
@@ -288,7 +296,7 @@
 
 <script>
 let userId = null, userEmail = "", lastSearchId = null, currentJob = null, jobsById = {}, hasResume = false, tailorFor = null;
-try { userId = localStorage.getItem("hm_user"); userEmail = localStorage.getItem("hm_email") || ""; } catch (e) {}
+let signingUp = false;
 
 const $ = id => document.getElementById(id);
 const STATUSES = ["saved", "applied", "interview", "offer", "rejected"];
@@ -299,6 +307,7 @@ async function api(path, opts = {}) {
   if (!r.ok) {
     let msg = r.statusText;
     try { const j = await r.json(); msg = typeof j.detail === "string" ? j.detail : (j.error || JSON.stringify(j.detail || j)); } catch (e) {}
+    if (r.status === 401 && userId) location.reload();  // the session ended: back to the sign-in page
     const err = new Error(msg); err.status = r.status; throw err;
   }
   return r.json();
@@ -329,17 +338,40 @@ function showApp() {
   if (!$("chatlog").children.length) addMsg("Hi! I can find jobs, explain your fit, and tailor your resume. Try one of the suggestions below.", "bot");
 }
 async function login() {
-  const email = $("email").value.trim(); if (!email) return;
+  const body = { email: $("email").value.trim(), password: $("password").value };
+  if (signingUp) body.invite_code = $("invite").value;
+  $("loginError").classList.add("hidden"); $("loginBtn").disabled = true;
   try {
-    const u = await api("/users", { method: "POST", body: JSON.stringify({ email }) });
-    userId = u.user_id; userEmail = u.email;
-    try { localStorage.setItem("hm_user", userId); localStorage.setItem("hm_email", userEmail); } catch (e) {}
-    showApp();
-  } catch (e) { toast("Sign-in failed: " + e.message, "error"); }
+    const u = await api(signingUp ? "/auth/signup" : "/auth/signin", { method: "POST", body: JSON.stringify(body) });
+    userId = u.user_id; userEmail = u.email; $("password").value = "";
+    showApp(); loadCredit();
+  } catch (e) { $("loginError").textContent = e.message; $("loginError").classList.remove("hidden"); }
+  finally { $("loginBtn").disabled = false; }
 }
-function logout() {
-  try { localStorage.removeItem("hm_user"); localStorage.removeItem("hm_email"); } catch (e) {}
+function setSignUp(on) {
+  signingUp = on;
+  $("invite").classList.toggle("hidden", !on); $("invite").required = on;
+  $("signupNote").classList.toggle("hidden", !on); $("loginError").classList.add("hidden");
+  $("password").autocomplete = on ? "new-password" : "current-password";
+  $("password").placeholder = on ? "Choose a password (8+ characters)" : "Password";
+  if (on) $("password").minLength = 8; else $("password").removeAttribute("minlength");
+  $("loginBtn").textContent = on ? "Create account" : "Sign in";
+  $("modeBtn").textContent = on ? "Have an account? Sign in" : "New here? Create an account";
+}
+async function logout() {
+  try { await api("/auth/signout", { method: "POST" }); } catch (e) {}
   location.reload();
+}
+async function loadCredit() {
+  try {
+    const m = await api("/auth/me");
+    $("credit").textContent = `AI credit: $${Math.max(0, m.ai_budget_usd - m.ai_spent_usd).toFixed(2)} left`;
+  } catch (e) {}
+}
+// The session is in a cookie this page can't read, so ask the server who is signed in
+async function start() {
+  try { const m = await api("/auth/me"); userId = m.user_id; userEmail = m.email; showApp(); loadCredit(); }
+  catch (e) { $("login").classList.remove("hidden"); }
 }
 
 // ---------- resume ----------
@@ -355,7 +387,6 @@ async function loadProfile() {
       <div class="muted small" style="margin-bottom:6px">${(p.skills || []).length} skills · ${p.years_experience ?? 0} yrs experience</div>
       <div class="chips">${chips(p.skills, "")}</div>`;
   } catch (e) {
-    if (e.status === 404 && /user not found/i.test(e.message)) return logout();
     hasResume = false;
     $("resumeStatus").textContent = "Missing"; $("resumeStatus").className = "badge";
     $("uploadBtn").textContent = "Upload resume";
@@ -369,7 +400,7 @@ async function upload(file) {
   $("uploadBtn").innerHTML = `<span class="spinner"></span> Reading your resume…`; drop.classList.add("busy");
   try {
     await api(`/users/${userId}/resume`, { method: "POST", body: fd });
-    toast("Resume uploaded"); await loadProfile(); search();
+    toast("Resume uploaded"); await loadProfile(); search(); loadCredit();
   } catch (e) { toast("Upload failed: " + e.message, "error"); await loadProfile(); }
   finally { drop.classList.remove("busy"); $("resume").value = ""; } // reset, so the same file can be picked again
 }
@@ -507,7 +538,7 @@ async function runTailor(refresh) {
   tailorFor = jobId;
   $("tab-tailor").innerHTML = tailorIntro();
   try {
-    const t = await api(`/users/${userId}/jobs/${jobId}/tailor${refresh ? "?refresh=true" : ""}`, { method: "POST" });
+    const t = await api(`/users/${userId}/jobs/${jobId}/tailor${refresh ? "?refresh=true" : ""}`, { method: "POST" }); loadCredit();
     if (currentJob?.job_id !== jobId) return;
     renderTailor(t);
   } catch (e) {
@@ -559,7 +590,7 @@ async function askFit() {
   const jobId = currentJob.job_id, question = $("fitq").value.trim() || "Why am I a good fit for this job?";
   $("fitAnswer").innerHTML = `<div class="loading-box"><span class="spinner"></span></div>`;
   try {
-    const r = await api(`/users/${userId}/jobs/${jobId}/fit`, { method: "POST", body: JSON.stringify({ question }) });
+    const r = await api(`/users/${userId}/jobs/${jobId}/fit`, { method: "POST", body: JSON.stringify({ question }) }); loadCredit();
     if (currentJob?.job_id !== jobId) return;
     $("fitAnswer").innerHTML = `<div class="card msg bot" style="max-width:none">${md(r.answer)}</div>
       ${(r.sources || []).length ? `<div class="section-label">Sources</div><ul class="list tip">${r.sources.map(s => `<li><b>${esc(s.id)}</b> <span class="muted">${esc(s.text.slice(0, 220))}…</span></li>`).join("")}</ul>` : ""}`;
@@ -620,13 +651,14 @@ async function send(textOverride) {
   addMsg(message, "user");
   const pending = addMsg("…", "bot"); pending.innerHTML = '<span class="spinner"></span>';
   try {
-    const r = await api("/chat", { method: "POST", body: JSON.stringify({ user_id: userId, message }) });
+    const r = await api("/chat", { method: "POST", body: JSON.stringify({ message }) });
     pending.innerHTML = md(r.reply); loadApps();
   } catch (e) { pending.textContent = "Error: " + e.message; }
+  loadCredit();
   $("chatlog").scrollTop = $("chatlog").scrollHeight;
 }
 
-if (userId) showApp(); else $("login").classList.remove("hidden");
+start();
 </script>
 </body>
 </html>
