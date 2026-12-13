@@ -105,13 +105,16 @@ python -m scripts.init_db          # prints "Database ready."
 ```bash
 python -m scripts.refresh_now
 ```
-This calls two free public job APIs (Arbeitnow, Remotive), cleans the descriptions, extracts skills, embeds
-each job with Sentence-Transformers, and stores them. The first run downloads the embedding model (~130 MB).
+This reads public job feeds: the job boards of about 50 companies (listed in `app/workers/companies.py`, New Zealand
+first, then Australia, India and Europe), plus Jobicy, Arbeitnow and Remotive. It then cleans the descriptions,
+extracts skills, embeds each job with Sentence-Transformers, and stores them. The first run downloads the embedding
+model (~130 MB) and can take 10-20 minutes; later runs only process new and changed jobs.
 You'll see something like `{'new': 380, 'unchanged': 0, ...}`. Run it again and most jobs become
 `unchanged`: that's the incremental indexing working.
 
-> Want Indian jobs? Add a new function to `app/workers/scrapers.py` that returns `Posting` objects and add it to
-> `SCRAPERS`. Use official APIs/feeds where possible, read each site's terms and robots.txt, and keep request
+> Want more companies? Add their board to `app/workers/companies.py`; no other code is needed.
+> For a different kind of source, add a new function to `app/workers/scrapers.py` that returns `Posting` objects
+> and add it to `SCRAPERS`. Use official APIs/feeds where possible, read each site's terms and robots.txt, and keep request
 > rates low. Don't scrape sites that forbid it (LinkedIn, Naukri, etc. do).
 
 ---
