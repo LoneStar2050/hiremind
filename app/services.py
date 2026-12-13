@@ -39,6 +39,18 @@ def default_query(profile: UserProfile | None) -> str:
     return " ".join(p for p in parts if p).strip()
 
 
+# Job boards that let us show their listings as long as we credit them
+CREDITED_SOURCES = {"jobicy": "Jobicy", "remotive": "Remotive"}
+
+
+def short_location(location: str | None, most: int = 3) -> str | None:
+    """Remote jobs can be open to dozens of countries: name a few and count the rest."""
+    places = [p.strip() for p in (location or "").split(",")]
+    if len(places) <= most + 2 or ";" in (location or ""):
+        return location
+    return f"{', '.join(places[:most])} + {len(places) - most} more"
+
+
 async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str = "", limit: int = 20,
                           remote_only: bool = False, location: str = "") -> dict:
     """location is for callers that already know the place; a place typed inside the query works too."""
@@ -72,7 +84,8 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
         job = cand.job
         gap = skill_gap(profile.skills if profile else [], job.required_skills or job.tags or [])
         results.append({
-            "job_id": job.id, "title": job.title, "company": job.company, "location": job.location,
+            "job_id": job.id, "title": job.title, "company": job.company,
+            "location": short_location(job.location), "via": CREDITED_SOURCES.get(job.source),
             "remote": job.remote, "url": job.url, "score": round(score, 4),
             "matched_skills": gap["matched"][:8], "missing_skills": gap["missing"][:8],
             "snippet": (job.description or "")[:240],
@@ -133,7 +146,8 @@ async def job_details(session: AsyncSession, user_id: uuid.UUID, job_id: int) ->
     app_row = await session.scalar(select(Application).where(Application.user_id == user_id,
                                                              Application.job_id == job_id))
     return {"job_id": job.id, "title": job.title, "company": job.company, "location": job.location,
-            "remote": job.remote, "url": job.url, "source": job.source, "description": job.description or "",
+            "remote": job.remote, "url": job.url, "source": job.source,
+            "via": CREDITED_SOURCES.get(job.source), "description": job.description or "",
             "posted_at": job.posted_at.isoformat() if job.posted_at else None,
             "is_active": job.is_active, "application_status": app_row.status if app_row else None, **gap}
 

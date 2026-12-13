@@ -78,7 +78,7 @@ async def known_places(session: AsyncSession) -> dict[str, int]:
     global _places
     if _places is None or time.monotonic() - _places[0] > PLACES_TTL:
         rows = await session.scalars(select(Job.location).where(Job.is_active, Job.location.is_not(None)))
-        parts = Counter(p.strip().lower() for loc in rows for p in re.split(r"[,/|()]", loc))
+        parts = Counter(p.strip().lower() for loc in rows for p in re.split(r"[,;/|()]", loc))
         _places = (time.monotonic(), {p: n for p, n in parts.items() if len(p) > 2 and not p.isdigit()})
     return _places[1]
 
