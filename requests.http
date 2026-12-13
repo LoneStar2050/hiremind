@@ -1,14 +1,21 @@
 ### Try the API from inside VS Code: install the "REST Client" extension, then click "Send Request".
 @base = http://localhost:8000
 @user = PASTE-USER-ID-HERE
+# Sign up or sign in first: REST Client keeps the session cookie. Use the user_id from the reply above.
 
 GET {{base}}/health
 
 ###
-POST {{base}}/users
+POST {{base}}/auth/signup
 Content-Type: application/json
 
-{"email": "shaswat@test.com", "name": "Shaswat"}
+{"email": "you@example.com", "password": "choose-one", "invite_code": "FROM-YOUR-ENV"}
+
+###
+POST {{base}}/auth/signin
+Content-Type: application/json
+
+{"email": "you@example.com", "password": "choose-one"}
 
 ###
 GET {{base}}/users/{{user}}/jobs?q=python backend intern
@@ -26,4 +33,4 @@ Content-Type: application/json
 POST {{base}}/chat
 Content-Type: application/json
 
-{"user_id": "{{user}}", "message": "Find me remote LLM engineering internships and tell me which skills I'm missing"}
+{"message": "Find me remote LLM engineering internships and tell me which skills I'm missing"}

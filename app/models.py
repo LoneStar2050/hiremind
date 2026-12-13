@@ -8,9 +8,10 @@ interactions    - impressions / clicks / applies, used to train the LightGBM ran
 """
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import (Boolean, Computed, DateTime, ForeignKey, Index, Integer, String, Text,
+from sqlalchemy import (Boolean, Computed, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
                         UniqueConstraint)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
@@ -29,6 +30,27 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True)
     name: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Account(Base):
+    """The password for a user. People from before passwords have none until scripts.accounts sets it."""
+    __tablename__ = "accounts"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AIUsage(Base):
+    __tablename__ = "ai_usage"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    spent_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), default=0)
 
 
 class UserProfile(Base):
