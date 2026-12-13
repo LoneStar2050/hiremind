@@ -1,5 +1,4 @@
 """Pydantic models. The first two are the 'structured output' schemas the LLM must fill."""
-import uuid
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -78,9 +77,19 @@ class ResumeTailoring(BaseModel):
 
 
 # ----- API request bodies -----
-class UserIn(BaseModel):
+PASSWORD_MIN = 8
+
+
+class SignInIn(BaseModel):
     email: str = Field(min_length=3, max_length=255)
-    name: str | None = None
+    password: str = Field(min_length=1, max_length=200)
+
+
+class SignUpIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=200)
+    invite_code: str = Field(max_length=200)
+    name: str | None = Field(None, max_length=255)
 
 
 class EventIn(BaseModel):
@@ -104,6 +113,5 @@ class ApplyIn(BaseModel):
 
 
 class ChatIn(BaseModel):
-    user_id: uuid.UUID
     message: str = Field(min_length=1, max_length=4000)
     thread_id: str = Field("default", max_length=64)

@@ -130,7 +130,7 @@ uvicorn app.main:app --reload
 ```
 
 Then open:
-- **http://localhost:8000** — the web app: enter an email, upload your resume PDF, search, click
+- **http://localhost:8000** — the web app: create an account (set `INVITE_CODE` in `.env` first), upload your resume PDF, search, click
   *Why am I a fit?*, chat with the assistant.
 - **http://localhost:8000/docs** — interactive API docs (Swagger) to test every endpoint.
 - `requests.http` — with the REST Client extension, click *Send Request* above each request.
@@ -296,10 +296,28 @@ Point a domain (or a free subdomain) at the EC2 IP, then install **Caddy** on th
 `Caddyfile` (`yourdomain.com` / `reverse_proxy localhost:8000`) gives you automatic HTTPS. Then close port 8000
 in the security group.
 
-### 13.6 Add login before real users
-Right now anyone who knows a `user_id` can read that user's data. Before sharing publicly, add real auth —
-e.g. Google sign-in or email one-time codes, issuing a JWT the API checks on every `/users/...` and `/chat`
-route.
+### 13.6 Accounts and limits before you share it
+People sign up with an email, a password and the invite code, and can only open their own account. Set these in `.env`,
+then run `docker compose up -d`:
+
+| Setting | What it does |
+|---|---|
+| `INVITE_CODE` | Needed to sign up. Empty means nobody can. Change it to stop new sign-ups; existing accounts still work |
+| `MAX_ACCOUNTS` | Most accounts that can exist (20) |
+| `AI_BUDGET_USD` | Most each person can spend on AI, in total (0.50). Checked before every call in `app/budget.py` |
+| `RATE_LIMIT`, `AI_RATE_LIMIT` | Requests per person |
+| `TRUST_CLOUDFLARE_IP` | `true` only behind a Cloudflare tunnel, so sign-in limits see each visitor's real address |
+
+The most AI can cost you is `MAX_ACCOUNTS` × `AI_BUDGET_USD`. The app can't check that two accounts belong to two
+different people, so set a spending limit with your AI provider too. If you change `PRIMARY_MODEL`, add its price to
+`PRICES` in `app/budget.py`.
+
+There are no password-reset emails. Look after accounts from the server instead:
+```bash
+docker compose exec api python -m scripts.accounts list                     # who has an account, and their AI spending
+docker compose exec api python -m scripts.accounts set-password EMAIL       # also for accounts made before passwords
+docker compose exec api python -m scripts.accounts reset-spending EMAIL
+```
 
 ---
 

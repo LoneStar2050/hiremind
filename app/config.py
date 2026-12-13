@@ -40,7 +40,20 @@ class Settings(BaseSettings):
     rag_chunk_overlap: int = 80
 
     # API
-    rate_limit: str = "30/minute"
+    rate_limit: str = "30/minute"         # per person
+    ai_rate_limit: str = "10/minute"      # per person, for requests that use AI
+    sign_in_rate_limit: str = "10/15 minutes"   # tries per email, and five times that per address
+    # Behind a Cloudflare tunnel every visitor seems to share one address. Turn this on there (and only there, because
+    # otherwise visitors could fake it) to read the real one.
+    trust_cloudflare_ip: bool = False
+
+    # Accounts
+    invite_code: str = ""                 # needed to sign up; empty = nobody can
+    max_accounts: int = 20                # so the most AI can cost is this times ai_budget_usd
+    session_days: int = 30
+    ai_budget_usd: float = 0.50           # per person, in total
+    ai_max_output_tokens: int = 4000      # longest answer from one AI call
+
     max_resume_mb: int = 5
 
     @property
