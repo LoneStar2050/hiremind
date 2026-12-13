@@ -12,10 +12,11 @@ from app.extraction import extract_job
 from app.models import Application, Interaction, Job, UserProfile
 from app.rag import answer_fit
 from app.search.hybrid import find_jobs, hybrid_search
-from app.search.intent import clean_place
+from app.search.intent import clean_place, is_entry_level
 from app.search.rerank import rerank
 from app.skills import skill_gap
 from app.tailor import tailor_resume
+from app.visa import visa_sponsorship
 
 
 class NotFound(Exception):
@@ -52,31 +53,38 @@ def short_location(location: str | None, most: int = 3) -> str | None:
 
 
 async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str = "", limit: int = 20,
-                          remote_only: bool = False, location: str = "") -> dict:
+                          remote_only: bool = False, location: str = "", visa_only: bool = False) -> dict:
     """location is for callers that already know the place; a place typed inside the query works too."""
     profile = await get_profile(session, user_id)
     typed = (query or "").strip()
     place = clean_place(location)
     if place and place not in typed.lower():
         typed = f"{typed or default_query(profile) or 'jobs'} in {place}"
+    if visa_only and not typed:
+        typed = default_query(profile) or "jobs"
     q = typed or default_query(profile)
     if not q:
         return {"search_id": None, "query": "", "results": [],
                 "message": "Upload a resume or type a search query first."}
 
-    cache_key = f"search:{user_id}:{hashlib.sha1(f'{q}|{remote_only}|{limit}'.encode()).hexdigest()}"
+    cache_key = f"search:v2:{user_id}:{hashlib.sha1(f'{q}|{remote_only}|{visa_only}|{limit}'.encode()).hexdigest()}"
     if cached := await cache_get(cache_key):
         return cached
 
-    top_n, rank_by, message = max(settings.rerank_candidates, limit), q, None
+    top_n, rank_by, message, junior = max(settings.rerank_candidates, limit), q, None, False
     if typed:
-        found = await find_jobs(session, typed, top_n=top_n, remote_only=remote_only, place=place)
+        found = await find_jobs(session, typed, top_n=top_n, remote_only=remote_only, place=place,
+                                visa=visa_only)
         candidates, rank_by = found.candidates, found.intent.text
+        junior = found.intent.level == "junior"
         if found.dropped and candidates:
             message = f"No jobs matched everything, so these ignore: {', '.join(found.dropped)}."
     else:  # a list of profile skills, not requirements every job must meet
         candidates = await hybrid_search(session, q, top_n=top_n, remote_only=remote_only)
-    ranked = (await asyncio.to_thread(rerank, rank_by, candidates, profile))[:limit]
+    ranked = await asyncio.to_thread(rerank, rank_by, candidates, profile)
+    if junior:  # titles that say entry level first; the order within each group stays
+        ranked.sort(key=lambda r: not is_entry_level(r[0].job.title))
+    ranked = ranked[:limit]
 
     search_id = uuid.uuid4().hex
     results = []
@@ -86,7 +94,7 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
         results.append({
             "job_id": job.id, "title": job.title, "company": job.company,
             "location": short_location(job.location), "via": CREDITED_SOURCES.get(job.source),
-            "remote": job.remote, "url": job.url, "score": round(score, 4),
+            "remote": job.remote, "visa": visa_sponsorship(job.description), "url": job.url, "score": round(score, 4),
             "matched_skills": gap["matched"][:8], "missing_skills": gap["missing"][:8],
             "snippet": (job.description or "")[:240],
         })
@@ -146,7 +154,7 @@ async def job_details(session: AsyncSession, user_id: uuid.UUID, job_id: int) ->
     app_row = await session.scalar(select(Application).where(Application.user_id == user_id,
                                                              Application.job_id == job_id))
     return {"job_id": job.id, "title": job.title, "company": job.company, "location": job.location,
-            "remote": job.remote, "url": job.url, "source": job.source,
+            "remote": job.remote, "visa": visa_sponsorship(job.description), "url": job.url, "source": job.source,
             "via": CREDITED_SOURCES.get(job.source), "description": job.description or "",
             "posted_at": job.posted_at.isoformat() if job.posted_at else None,
             "is_active": job.is_active, "application_status": app_row.status if app_row else None, **gap}

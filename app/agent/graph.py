@@ -35,6 +35,8 @@ Rules:
   skills unless the user asks; offer to show more or explain a job.
 - If search results come with a "message", tell the user which requirements could not be met. Never present a job
   as matching something it doesn't. Copy each job's location exactly as given, including "Remote".
+- When a search result has a "visa" field, add it after the location exactly as given. If it has none, say nothing
+  about visas for that job. Only say a job offers sponsorship if its "visa" field does. Suggest confirming with the employer.
 - If the user states a lasting preference (role, city, remote), save it with save_preference.
 - Be concise and practical. Suggest next steps (e.g. which missing skill to learn first).
 

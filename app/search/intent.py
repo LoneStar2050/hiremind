@@ -18,14 +18,25 @@ INTERN_TITLE = (r"\m(interns?|internships?|working students?|trainee(ship)?s?|pr
                 r"stagiaire?s?|stageplek|alternan\w*|placement student)\M|(?<!-)\mstage\M")
 SENIOR_TITLE = r"\m(senior|snr|sr|staff|principal|lead|head|director|chief)\M"
 JUNIOR_TITLE = r"\m(junior|jr|graduate)\M"
+# Titles that say the job is for people starting out. Used to put these first, not to hide the others.
+ENTRY_TITLE = re.compile(
+    r"\b(?:junior|jr|graduates?|new grads?|freshers?|early[- ]career|entry[- ]level|campus hire|absolvent\w*|"
+    r"berufseinsteiger\w*|associate (?:software|data|product|qa|engineer|developer|consultant|analyst))\b", re.IGNORECASE)
+_NOT_ENTRY = re.compile(  # people who hire or manage graduates, and jobs above entry level
+    r"\b(?:recruit\w*|talent|manager|partnerships?|senior|snr|sr|staff|principal|lead|head|director|chief)\b",
+    re.IGNORECASE)
 
 _LEVELS = {
     "intern": r"interns?|internships?|working students?|werkstudent|praktikum|traineeships?|trainees?",
-    "junior": r"junior|jr|entry[- ]level|graduate|freshers?",
+    "junior": r"junior|jr|entry[- ]level|new grad(?:uate)?s?|graduates?|freshers?|early[- ]career",
     "senior": r"senior|snr|sr",
 }
 _REMOTE = r"remote(?:ly)?|work(?:ing)? from home|wfh|home ?office"
 _NOT_REMOTE = r"(?:not|non|no)[- ]remote|on-?site"
+_VISA = (r"(?:with |offer(?:s|ing)? |provid(?:es|ing) )?(?:a )?(?:work )?visa (?:sponsor(?:ship|ed|ing|s)?|support|assistance)|"
+         r"(?:that |who |which )?(?:can |will )?sponsor(?:s|ing|ed)? (?:(?:a|my|work|the) )*visas?|"
+         r"(?:with|offer(?:s|ing)?|provid(?:es|ing)) (?:a |work )?(?:sponsorship|visas?)")
+_NO_VISA = rf"(?:no|without|(?:do not|don'?t|not) need(?:ing)?)(?: any| a)? (?:{_VISA}|visas?|sponsorship)(?: needed| required)?"
 _FILLER = set("""a an any all the some me my i i'm am is are please can you find show get give list search looking want
 need for of with that new latest good best job jobs role roles position positions opening openings vacancy vacancies
 opportunity opportunities listing listings work career careers in near at around based""".split())
@@ -65,6 +76,7 @@ class Intent:
     text: str                                   # what to rank by
     level: str | None = None
     remote: bool = False
+    visa: bool = False                          # only jobs that offer visa sponsorship
     place: str | None = None
     place_info: Place | None = None
     skills: dict[str, str] = field(default_factory=dict)  # canonical name -> as typed
@@ -109,6 +121,11 @@ def parse_query(query: str, known_places: dict[str, int] | None = None) -> Inten
     elif re.search(_word(_REMOTE), q):
         intent.remote, q = True, re.sub(_word(_REMOTE), " ", q)
 
+    if re.search(_word(_NO_VISA), q):  # they don't need it, so it isn't a requirement
+        q = re.sub(_word(_NO_VISA), " ", q)
+    elif re.search(_word(_VISA), q):
+        intent.visa, q = True, re.sub(_word(_VISA), " ", q)
+
     for level, pattern in _LEVELS.items():
         if re.search(_word(pattern), q):
             intent.level = level
@@ -139,9 +156,16 @@ def _skill_filter(canonical: str, typed: str):
     return or_(listed, Job.tsv.op("@@")(func.phraseto_tsquery("english", typed)))
 
 
-def build_filters(intent: Intent) -> dict[str, object]:
-    """One SQL condition per thing the user asked for, keyed by how to describe it to them."""
+def is_entry_level(title: str) -> bool:
+    return bool(ENTRY_TITLE.search(title)) and not _NOT_ENTRY.search(title)
+
+
+def build_filters(intent: Intent, sponsoring: list[int] | None = None) -> dict[str, object]:
+    """One SQL condition per thing the user asked for, keyed by how to describe it to them.
+    sponsoring: IDs of the jobs that offer visa sponsorship."""
     filters = {}
+    if intent.visa:
+        filters["visa sponsorship"] = Job.id.in_(sponsoring or [])
     if intent.remote:
         filters["remote"] = Job.remote.is_(True)
     if intent.level == "intern":

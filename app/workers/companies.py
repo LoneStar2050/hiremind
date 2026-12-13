@@ -14,6 +14,7 @@ GREENHOUSE = {
     "cultureamp": "Culture Amp", "nearmap": "Nearmap",
     # India
     "groww": "Groww", "inmobi": "InMobi", "druva": "Druva",
+    "razorpaysoftwareprivatelimited": "Razorpay",
     # Several of our regions
     "stripe": "Stripe", "databricks": "Databricks", "hellofresh": "HelloFresh", "mongodb": "MongoDB", "okta": "Okta",
     "rubrik": "Rubrik", "gitlab": "GitLab", "datadog": "Datadog", "elastic": "Elastic", "twilio": "Twilio",
