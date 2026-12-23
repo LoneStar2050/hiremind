@@ -21,6 +21,7 @@ from app.embeddings import embed
 from app.extraction import extract_job
 from app.models import Application, Job
 from app.skills import extract_skills_from_text
+from app.workers.forms import refresh_forms
 from app.workers.scrapers import SCRAPERS, Posting
 
 log = logging.getLogger(__name__)
@@ -133,8 +134,12 @@ async def _refresh(Session) -> dict:
                 await upsert_postings(s, postings, stats)
                 await s.commit()
             log.info("%s: %d postings", scraper.__name__, len(postings))
-    async with Session() as s:
-        await expire_jobs(s, stats)
-        await s.commit()
+        async with Session() as s:
+            await expire_jobs(s, stats)
+            await s.commit()
+        try:
+            stats.update(await refresh_forms(Session, client))
+        except Exception as e:  # noqa: BLE001  the jobs themselves are already saved
+            log.exception("reading application forms failed: %s", e)
     log.info("refresh done: %s", dict(stats))
     return dict(stats)

@@ -112,6 +112,11 @@ class ApplyIn(BaseModel):
     search_id: str | None = Field(None, max_length=32)
 
 
+class SchoolIn(BaseModel):
+    name: str = Field("", max_length=200)
+    other_names: str = Field("", max_length=500, description="Separated by commas")
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     thread_id: str = Field("default", max_length=64)

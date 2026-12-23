@@ -28,7 +28,7 @@ async def cache_set(key: str, value, ttl: int = 600):
 
 async def invalidate_user(user_id) -> None:
     try:
-        async for key in redis_client.scan_iter(f"search:{user_id}:*"):
+        async for key in redis_client.scan_iter(f"search:*{user_id}:*"):
             await redis_client.delete(key)
     except Exception as e:  # noqa: BLE001
         log.warning("cache invalidate failed: %s", e)

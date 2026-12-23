@@ -22,6 +22,9 @@ from app.workers.regions import locate, our_countries_first
     ("Buenos Aires", None),
     ("", None),
     (None, None),
+    ("Plymouth, IN, United States", None),
+    ("Wilmington, DE, USA", None),
+    ("Indianapolis, IN, United States of America; Bangalore, IN", "Bangalore, India"),
 ])
 def test_locate(raw, expected):
     assert locate(raw) == expected

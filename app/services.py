@@ -11,8 +11,9 @@ from app.config import settings
 from app.extraction import extract_job
 from app.models import Application, Interaction, Job, UserProfile
 from app.rag import answer_fit
-from app.search.hybrid import find_jobs, hybrid_search
-from app.search.intent import clean_place, is_entry_level
+from app.schools import check_jobs, lists_school
+from app.search.hybrid import find_jobs, hybrid_search, with_preferred
+from app.search.intent import INTERN_TITLE, clean_place, is_entry_level
 from app.search.rerank import rerank
 from app.skills import skill_gap
 from app.tailor import tailor_resume
@@ -52,8 +53,25 @@ def short_location(location: str | None, most: int = 3) -> str | None:
     return f"{', '.join(places[:most])} + {len(places) - most} more"
 
 
+LISTED_UP, UNLISTED_DOWN = 15, 5  # places. Few forms list any one school, so those move further
+
+
+def school_friendly_first(ranked: list, schools: dict[int, dict]) -> list:
+    """Move jobs whose application form lists the person's school up, and jobs that insist on a school but don't list
+    theirs down a little."""
+    def place(item):
+        position, school = item[0], schools.get(item[1][0].job.id) or {}
+        if school.get("status") == "listed":
+            return position - LISTED_UP - 0.5
+        if school.get("status") == "not_listed" and school["required"]:
+            return position + UNLISTED_DOWN + 0.5
+        return position
+    return [r for _, r in sorted(enumerate(ranked), key=place)]
+
+
 async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str = "", limit: int = 20,
-                          remote_only: bool = False, location: str = "", visa_only: bool = False) -> dict:
+                          remote_only: bool = False, location: str = "", visa_only: bool = False,
+                          internships_only: bool = False) -> dict:
     """location is for callers that already know the place; a place typed inside the query works too."""
     profile = await get_profile(session, user_id)
     typed = (query or "").strip()
@@ -62,29 +80,34 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
         typed = f"{typed or default_query(profile) or 'jobs'} in {place}"
     if visa_only and not typed:
         typed = default_query(profile) or "jobs"
-    q = typed or default_query(profile)
+    q = typed or default_query(profile) or ("internship" if internships_only else "")
     if not q:
         return {"search_id": None, "query": "", "results": [],
                 "message": "Upload a resume or type a search query first."}
 
-    cache_key = f"search:v2:{user_id}:{hashlib.sha1(f'{q}|{remote_only}|{visa_only}|{limit}'.encode()).hexdigest()}"
+    cache_key = f"search:v3:{user_id}:{hashlib.sha1(f'{q}|{remote_only}|{visa_only}|{internships_only}|{limit}'.encode()).hexdigest()}"
     if cached := await cache_get(cache_key):
         return cached
 
     top_n, rank_by, message, junior = max(settings.rerank_candidates, limit), q, None, False
+    always = [Job.title.op("~*")(INTERN_TITLE)] if internships_only else []
+    prefer = await lists_school(session, profile)
     if typed:
         found = await find_jobs(session, typed, top_n=top_n, remote_only=remote_only, place=place,
-                                visa=visa_only)
+                                visa=visa_only, always=always, prefer=prefer)
         candidates, rank_by = found.candidates, found.intent.text
         junior = found.intent.level == "junior"
         if found.dropped and candidates:
             message = f"No jobs matched everything, so these ignore: {', '.join(found.dropped)}."
     else:  # a list of profile skills, not requirements every job must meet
-        candidates = await hybrid_search(session, q, top_n=top_n, remote_only=remote_only)
+        candidates = await hybrid_search(session, q, top_n=top_n, remote_only=remote_only, extra_filters=always)
+        if prefer is not None:
+            candidates = await with_preferred(session, candidates, q, remote_only, always, prefer)
     ranked = await asyncio.to_thread(rerank, rank_by, candidates, profile)
     if junior:  # titles that say entry level first; the order within each group stays
         ranked.sort(key=lambda r: not is_entry_level(r[0].job.title))
-    ranked = ranked[:limit]
+    schools = await check_jobs(session, profile, [r[0].job for r in ranked])
+    ranked = school_friendly_first(ranked, schools)[:limit]
 
     search_id = uuid.uuid4().hex
     results = []
@@ -94,7 +117,8 @@ async def search_for_user(session: AsyncSession, user_id: uuid.UUID, query: str 
         results.append({
             "job_id": job.id, "title": job.title, "company": job.company,
             "location": short_location(job.location), "via": CREDITED_SOURCES.get(job.source),
-            "remote": job.remote, "visa": visa_sponsorship(job.description), "url": job.url, "score": round(score, 4),
+            "remote": job.remote, "visa": visa_sponsorship(job.description), "school": schools.get(job.id),
+            "url": job.url, "score": round(score, 4),
             "matched_skills": gap["matched"][:8], "missing_skills": gap["missing"][:8],
             "snippet": (job.description or "")[:240],
         })
@@ -153,7 +177,8 @@ async def job_details(session: AsyncSession, user_id: uuid.UUID, job_id: int) ->
     gap = skill_gap(profile.skills if profile else [], job.required_skills or job.tags or [])
     app_row = await session.scalar(select(Application).where(Application.user_id == user_id,
                                                              Application.job_id == job_id))
-    return {"job_id": job.id, "title": job.title, "company": job.company, "location": job.location,
+    school = (await check_jobs(session, profile, [job])).get(job_id)
+    return {"job_id": job.id, "title": job.title, "company": job.company, "location": job.location, "school": school,
             "remote": job.remote, "visa": visa_sponsorship(job.description), "url": job.url, "source": job.source,
             "via": CREDITED_SOURCES.get(job.source), "description": job.description or "",
             "posted_at": job.posted_at.isoformat() if job.posted_at else None,
@@ -206,11 +231,15 @@ async def list_applications(session: AsyncSession, user_id: uuid.UUID) -> list[d
 
 
 async def save_preference(session: AsyncSession, user_id: uuid.UUID, key: str, value: str) -> dict:
+    return await save_preferences(session, user_id, {key: value})
+
+
+async def save_preferences(session: AsyncSession, user_id: uuid.UUID, changes: dict[str, str]) -> dict:
     profile = await get_profile(session, user_id)
     if profile is None:
         profile = UserProfile(user_id=user_id, skills=[], parsed={}, preferences={})
         session.add(profile)
-    profile.preferences = {**(profile.preferences or {}), key: value}  # reassign so SQLAlchemy sees the change
+    profile.preferences = {**(profile.preferences or {}), **changes}  # reassign so SQLAlchemy sees the change
     await session.commit()
     await invalidate_user(user_id)
     return profile.preferences
@@ -226,7 +255,7 @@ async def profile_memory_text(session: AsyncSession, user_id: uuid.UUID) -> str:
                f"Experience: {profile.years_experience or 0} years\n"
                f"Summary: {(profile.parsed or {}).get('summary', '')}")
     if profile and profile.preferences:
-        mem += "\nPreferences: " + "; ".join(f"{k}={v}" for k, v in profile.preferences.items())
+        mem += "\nPreferences: " + "; ".join(f"{k}={v}" for k, v in profile.preferences.items() if v)
     apps = (await list_applications(session, user_id))[:10]
     if apps:
         mem += "\nRecent applications: " + "; ".join(

@@ -1,385 +1,183 @@
-# HireMind — AI Job Matching Assistant
+# HireMind
 
-A LangGraph agent that searches live jobs, parses resumes, finds skill gaps, explains fit with cited sources,
-and tracks applications. FastAPI + PostgreSQL/pgvector + Redis + Celery + LightGBM, deployed on AWS.
+HireMind ranks job openings against your resume and shows the evidence behind each match. You can compare requirements with your experience, tailor resume bullets for a role, and track applications from one dashboard.
 
-This README is the complete **step-by-step guide to running and building it in VS Code**, from an empty laptop
-to a live URL.
+**[Quick start](#quick-start) · [How matching works](#how-matching-works) · [Local development](#local-development) · [Evaluation](#evaluation) · [Troubleshooting](#troubleshooting)**
 
----
+## What you can do
 
-## 0. Before you start (read this)
+- **Search in plain English.** Try “Python backend internships in Bengaluru” or “Remote machine learning roles for new graduates.”
+- **Inspect a match.** See which skills overlap, what’s missing, and which passages from the job description and your resume support the fit assessment.
+- **Edit your resume with AI.** Upload a PDF, select **Edit resume with AI**, and describe your goal. Review the draft beside the original, then download text or use **Print / Save PDF**. The editor reviews the first 11,400 characters and keeps the remaining text. The exported draft uses a new layout and leaves your original PDF unchanged.
+- **Tailor your resume.** Review suggested changes alongside your original wording before using them.
+- **Track applications.** Save interesting roles and update their status as you move through interviews and offers.
 
-- **Understand every file.** This repo is a working starting point, not a shortcut. Section 9 maps every
-  feature to the code behind it.
+> **Apply** opens the employer’s listing and marks a new or saved role as applied in HireMind. You still need to submit the application on the employer’s site.
 
+## Quick start
 
----
-
-## 1. Install the tools (one time)
-
-| Tool | Why | Get it |
-|---|---|---|
-| **Python 3.11** | the backend language | python.org → tick *"Add python.exe to PATH"* on Windows |
-| **Git** | version control | git-scm.com |
-| **Docker Desktop** | runs Postgres + Redis (and later the whole app) | docker.com/products/docker-desktop |
-| **VS Code** | editor | code.visualstudio.com |
-
-**Windows users:** Docker Desktop needs WSL 2. If the installer asks, let it enable WSL. If you hit odd
-issues with Celery later, you can also run this whole project inside WSL (Ubuntu) and open it with VS Code's
-*WSL* extension. Everything below works in both.
-
-Check in a terminal:
-```bash
-python --version      # 3.11.x  (on Mac/Linux it may be python3)
-git --version
-docker --version
-```
-
----
-
-## 2. Open the project in VS Code
-
-1. Unzip `hiremind.zip` somewhere simple, e.g. `C:\projects\hiremind` or `~/projects/hiremind`.
-2. VS Code → **File → Open Folder…** → choose the `hiremind` folder.
-3. A pop-up offers the **recommended extensions** (Python, Pylance, Ruff, Docker, REST Client, GitHub Actions) — click **Install All**.
-   (If you miss it: Extensions panel → type `@recommended`.)
-4. Open the built-in terminal: **View → Terminal** (or <kbd>Ctrl</kbd>+<kbd>`</kbd>).
-
-### Create a virtual environment
-```bash
-python -m venv .venv
-```
-Activate it:
-- Windows (PowerShell): `.venv\Scripts\Activate.ps1`
-  (if blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, then retry)
-- Mac/Linux: `source .venv/bin/activate`
-
-You should see `(.venv)` at the start of the prompt. Then press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> →
-**Python: Select Interpreter** → pick the one inside `.venv`.
-
-### Install the Python packages
-```bash
-pip install --upgrade pip
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU-only, much smaller
-pip install -r requirements-dev.txt
-```
-This takes 5–10 minutes the first time.
-
----
-
-## 3. Add your API keys
+Use Docker Desktop or Docker Engine with Compose. Run these commands from the repository root. For a fresh checkout of the version with automatic startup indexing, run the following first.
 
 ```bash
-# Windows
-copy .env.example .env
-# Mac/Linux
-cp .env.example .env
+git clone https://github.com/LoneStar2050/hiremind.git
+cd hiremind
 ```
-Open `.env` in VS Code and fill in **at least one** key:
-- `OPENAI_API_KEY` from platform.openai.com → API keys (needs a few dollars of credit), and/or
-- `GOOGLE_API_KEY` from aistudio.google.com → *Get API key* (has a free tier).
 
-With both, OpenAI is used first and Gemini automatically takes over if OpenAI fails — that's the
-"fallback LLM provider". `.env` is in `.gitignore`; **never commit it**.
+### 1. Configure your environment
 
----
+If you already have a `.env` file, keep it. For a new installation, run the following in a macOS or Linux shell.
 
-## 4. Start Postgres (with pgvector) and Redis
+```bash
+cp -n .env.example .env
+```
 
-Make sure Docker Desktop is running, then:
+On Windows, use `Copy-Item .env.example .env` in PowerShell if the file is missing.
+
+Edit `.env` before starting the app.
+
+| Setting | What to enter |
+| --- | --- |
+| `INVITE_CODE` | A private code for account creation. An empty value disables sign-ups. |
+| `OPENAI_API_KEY` or `GOOGLE_API_KEY` | At least one provider key for resume parsing, chat and AI feedback. With both configured, HireMind tries OpenAI first and uses Gemini as a fallback. |
+| `S3_BUCKET` | Leave empty to store uploaded PDFs in `./uploads`. Set a bucket and `AWS_REGION` to use S3. |
+| `MAX_ACCOUNTS` and `AI_BUDGET_USD` | Account limit and cumulative AI spending allowance per user. |
+
+Keep `.env` private. HireMind stores uploaded resumes and sends relevant text to the configured AI provider for processing. Use a sample resume when testing with unfamiliar data.
+
+### 2. Start the stack
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+The first build downloads Python dependencies. On startup, the API initializes PostgreSQL and loads the search models in the background. Once the API is healthy, the worker checks the index and starts a refresh if no active listing has been seen in the last six hours.
+
+Open [HireMind](http://localhost:8000), select **New here? Create an account**, and enter your invite code. Upload a text-based PDF and try a search. The first indexing run can continue after the sign-in page becomes available.
+
+### 3. Verify the installation
+
+```bash
+curl -fsS http://localhost:8000/health
+docker compose logs --tail=50 worker
+```
+
+A healthy response looks like `{"status":"ok","db":"ok","redis":"ok"}`. This checks database and Redis connectivity. The worker logs show whether indexing finished, skipped a current index, or encountered a feed error.
+
+The [interactive API docs](http://localhost:8000/docs) list the available endpoints. Run `docker compose down` to stop the stack while retaining the named volumes.
+
+## How matching works
+
+```mermaid
+flowchart LR
+    A[Job boards] --> B[Celery worker]
+    B --> C[(PostgreSQL + pgvector)]
+    D[Resume and query] --> E[FastAPI]
+    E --> F[Keyword and vector search]
+    C --> F
+    F --> G[Cross-encoder and ranking]
+    G --> H[Ranked jobs]
+    E --> I[LangGraph assistant]
+    I --> J[Fit explanations and resume edits]
+```
+
+1. **Index jobs.** The worker reads Ashby, Greenhouse, SmartRecruiters, Lever, Workable, Jobicy, Arbeitnow and Remotive. It embeds new or changed listings and updates the last-seen time for unchanged ones. A PostgreSQL advisory lock prevents overlapping refreshes.
+2. **Retrieve candidates.** PostgreSQL full-text search finds keyword matches. pgvector finds descriptions with similar meaning. Reciprocal rank fusion combines both result lists.
+3. **Rank the shortlist.** A cross-encoder scores query and job pairs. HireMind uses a weighted scoring formula until a trained LightGBM ranker is available.
+4. **Explain the result.** The assistant retrieves passages from the resume and job description for cited answers. Review the cited text before relying on a recommendation.
+
+### School matching
+
+Where a Greenhouse application form publishes a school list, HireMind can compare it with your school and its alternate names. A match can improve a job’s rank. A required list without a match can lower it. A missing school alone does not establish eligibility. See [school matching](app/schools.py) and [form collection](app/workers/forms.py).
+
+## Background jobs
+
+Keep the worker and Celery Beat running for scheduled updates. Times use **Asia/Kolkata (IST)**.
+
+| When | Task |
+| --- | --- |
+| Worker startup | Populate an empty index or refresh stale listings. |
+| 00:00, 06:00, 12:00 and 18:00 | Refresh feeds and expire old listings. |
+| 03:30 daily | Attempt ranker training. Training skips runs with fewer than 30 searches with positive feedback. |
+
+To inspect the scheduler or run a task immediately, use the corresponding command.
+
+```bash
+docker compose logs --tail=50 beat
+docker compose exec worker python -m scripts.refresh_now
+docker compose exec worker python -m scripts.train_ranker
+```
+
+The worker writes the trained model to `models/ranker.txt`. The API reads it from the shared models directory. To change the employer list, edit [companies.py](app/workers/companies.py). `INTERNSHIPS_ONLY` restricts selected large boards to internships.
+
+## Local development
+
+Use this setup to edit Python code with live reload. Stop the full Compose stack first if it is already running, so the API and scheduler do not run twice.
+
+With Python 3.11 and the same `.env` configuration as above, run the following in Bash or Zsh.
+
 ```bash
 docker compose up -d db redis
-docker compose ps          # both should be "running" / "healthy"
-```
-
-Create the tables:
-```bash
-python -m scripts.init_db          # prints "Database ready."
-```
-
----
-
-### Run the full stack automatically
-
-After configuring `.env`, run `docker compose up -d --build` instead of starting the processes in steps 5–7.
-Open http://localhost:8000 once the API is healthy. The worker checks the index on startup and queues
-a refresh if no active job has been seen in six hours. Initial indexing can take 10–20 minutes.
-Follow progress with `docker compose logs -f worker`. Keep Docker running for six-hour refreshes
-and nightly training at 03:30 IST. To stop the stack, run `docker compose down`.
-
-## 5. Load real jobs into the index
-
-```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+export DATABASE_URL=postgresql+asyncpg://hiremind:hiremind@localhost:5433/hiremind
+python -m scripts.init_db
 python -m scripts.refresh_now
-```
-This reads public job feeds: the job boards of about 50 companies (listed in `app/workers/companies.py`, New Zealand
-first, then Australia, India and Europe), plus Jobicy, Arbeitnow and Remotive. It then cleans the descriptions,
-extracts skills, embeds each job with Sentence-Transformers, and stores them. The first run downloads the embedding
-model (~130 MB) and can take 10-20 minutes; later runs only process new and changed jobs.
-You'll see something like `{'new': 380, 'unchanged': 0, ...}`. Run it again and most jobs become
-`unchanged`: that's the incremental indexing working.
-
-> Want more companies? Add their board to `app/workers/companies.py`; no other code is needed.
-> For a different kind of source, add a new function to `app/workers/scrapers.py` that returns `Posting` objects
-> and add it to `SCRAPERS`. Use official APIs/feeds where possible, read each site's terms and robots.txt, and keep request
-> rates low. Don't scrape sites that forbid it (LinkedIn, Naukri, etc. do).
-
----
-
-## 6. Run the API and try it
-
-**Option A — debugger (recommended):** open the **Run and Debug** panel (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>)
-→ pick **HireMind API (FastAPI)** → press ▶. You can now click left of any line number to set breakpoints.
-
-**Option B — terminal:**
-```bash
 uvicorn app.main:app --reload
 ```
 
-Then open:
-- **http://localhost:8000** — the web app: create an account (set `INVITE_CODE` in `.env` first), upload your resume PDF, search, click
-  *Why am I a fit?*, chat with the assistant.
-- **http://localhost:8000/docs** — interactive API docs (Swagger) to test every endpoint.
-- `requests.http` — with the REST Client extension, click *Send Request* above each request.
+**Port mapping matters.** Compose publishes PostgreSQL on host port `5433`. The sample environment uses `5432`. Set the host URL above in your local `.env` or export it in each development terminal. Compose supplies its own internal URL using `db:5432`.
 
-Try asking the assistant:
-- "Find me remote LLM engineering internships"
-- "Software engineer jobs in London with visa sponsorship" (works in the search box too; read from the wording of
-  each post by `app/visa.py`, and most posts don't say, so confirm with the employer)
-- "Fresher jobs in New Zealand" (titles that say junior, graduate or entry level come first)
-- "What skills am I missing for job #12?"
-- "Why am I a good fit for #12?"
-- "I applied to #12, track it" → then start a new chat and ask "what have I applied to?" (long-term memory)
-
----
-
-## 7. Run the background workers (scheduled re-indexing + ranker training)
-
-Open two more terminals (the **+** in the terminal panel), activate `.venv` in each, then:
+For scheduled refreshes during development, start each process in a separate terminal with the virtual environment active and the same database URL.
 
 ```bash
-# terminal 2 - the worker that executes tasks
-celery -A app.workers.celery_app worker -l info --pool=solo     # --pool=solo is needed on Windows
-
-# terminal 3 - the scheduler (refresh every 6 h, retrain ranker nightly at 03:30)
+celery -A app.workers.celery_app worker -l info --concurrency 2
 celery -A app.workers.celery_app beat -l info
 ```
-Or use the **Celery worker** / **Celery beat** entries in the Run and Debug panel.
 
----
-
-## 8. Run the tests
+### Tests
 
 ```bash
-pytest -q
+python -m pytest -q --ignore=tests/test_api.py
+ruff check app eval scripts tests --select E,F --ignore E501
 ```
-Or use the **Testing** panel (beaker icon) in VS Code. API tests need `db` and `redis` running.
 
----
+For the full suite, point `DATABASE_URL` and `REDIS_URL` at isolated test services, run `python -m scripts.init_db`, then run `python -m pytest -q`. API tests create accounts and data. The [CI workflow](.github/workflows/ci.yml) provisions fresh PostgreSQL and Redis services.
 
-## 9. How each feature maps to the code
+## Evaluation
 
-| Feature | Where it lives | Key concepts |
-|---|---|---|
-| LangGraph agent with tools (search, parse, skill gaps, applications) | `app/agent/graph.py`, `app/agent/tools.py` | The agent ⇄ tools loop, `tools_condition`, why `user_id` comes from config and never from the LLM |
-| Keeps current chat in memory | `AsyncPostgresSaver` in `app/main.py` + `thread_id` | Checkpointers, threads, `trim_messages` |
-| Saves skills, preferences, past applications in Postgres | `UserProfile`, `Application` in `app/models.py`; `profile_memory_text` in `app/services.py` | Short-term vs long-term memory |
-| Few-shot prompts + Pydantic/JSON Schema outputs with retries | `app/extraction.py`, `app/schemas.py` | `with_structured_output`, what happens on invalid JSON |
-| Hybrid search (pgvector + Postgres full-text search) | `app/search/hybrid.py` | HNSW index, cosine distance, full-text search, Reciprocal Rank Fusion |
-| Cross-encoder + LightGBM re-ranking trained on clicks/applies | `app/search/rerank.py`, `app/search/ltr.py` | Bi-encoder vs cross-encoder; LambdaRank; impressions → labels; position bias |
-| Celery scrapers, incremental updates, no full re-index | `app/workers/` | Content hashing, stale/expired jobs, why NullPool in workers |
-| RAG "Why am I a good fit?" with sources | `app/rag.py` | Chunking, retrieval from two documents, citation tags |
-| Recall@K, MRR, nDCG, RAGAS, LLM-as-judge | `eval/` | What each metric measures and what you changed because of it |
-| Async FastAPI, Docker Compose, EC2, S3, GitHub Actions | `app/main.py`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` | Steps 12–14 below |
-| Redis caching, rate limits, fallback LLM, logs, health checks, uptime monitoring | `app/cache.py`, `slowapi` in `main.py`, `app/llm.py`, `/health`, step 15 | — |
-
-### A note on BM25
-Postgres' built-in `ts_rank_cd` is a keyword ranker *similar to* BM25 but not BM25. To use real BM25, switch
-the `db` image to ParadeDB (`paradedb/paradedb`), which includes `pg_search` and pgvector, create a BM25 index
-on `jobs`, and replace the keyword query in `hybrid.py` with `pg_search`'s BM25 operator/score (see ParadeDB's
-docs for the current syntax).
-
----
-
-## 10. Build the evaluation set and measure
-
-### Search
-1. Write 30–50 **real** queries students would type (ask friends what they search for).
-2. For each one, see the candidates:
-   ```bash
-   python -m eval.run_search_eval label "python backend intern bangalore"
-   ```
-3. Judge relevance yourself (2 = great match, 1 = okay) and add a line to `eval/search_queries.jsonl`
-   (delete the EXAMPLE line):
-   ```json
-   {"query": "python backend intern bangalore", "user_id": null, "grades": {"412": 2, "97": 1, "230": 1}}
-   ```
-4. Run:
-   ```bash
-   python -m eval.run_search_eval run
-   ```
-   You get Recall@10, MRR and nDCG@10 for **hybrid only** vs **hybrid + re-ranking**.
-
-### Answers (RAG)
-1. Create 2–3 test users with real resumes (yours + friends' with permission), note their `user_id`.
-2. Fill `eval/rag_questions.jsonl` with ~20 `(user_id, job_id, question)` rows.
-3. `pip install -r requirements-eval.txt` then `python -m eval.run_rag_eval`.
-
-### Then iterate
-Change one thing at a time and re-run: `RAG_CHUNK_SIZE` (400 / 600 / 1000), the prompt in `app/rag.py`,
-the cross-encoder model, the weights in `heuristic_score`. Keep a small table of results in a
-`RESULTS.md`.
-
----
-
-## 11. Train the LightGBM ranker
-
-Every search logs which jobs were shown (with their features); clicks and "applied" are logged too.
-Once there are at least 30 searches with a click:
-```bash
-python -m scripts.train_ranker
-```
-It saves `models/ranker.txt`, and the API picks it up automatically. Until then a hand-tuned formula is used.
-Celery beat also retrains nightly. Compare `run_search_eval` before and after training.
-
----
-
-## 12. Put it on GitHub
+**Search quality.** With a populated development database, inspect candidate jobs for a query.
 
 ```bash
-git init
-git add .
-git commit -m "HireMind: initial version"
+python -m eval.run_search_eval label "python backend intern bangalore"
 ```
-On github.com create an **empty** repo named `hiremind` (no README), then:
-```bash
-git branch -M main
-git remote add origin https://github.com/LoneStar2050/hiremind.git
-git push -u origin main
-```
-Double-check on GitHub that `.env` is **not** there.
 
----
+Replace the example in [search_queries.jsonl](eval/search_queries.jsonl) with judgments using IDs from your own index. Grade strong matches as 2 and partial matches as 1.
 
-## 13. Deploy to AWS
-
-### 13.1 S3 bucket for resumes
-AWS Console → S3 → **Create bucket** (e.g. `hiremind-resumes-<yourname>`, region `ap-south-1` Mumbai),
-keep **Block all public access ON**.
-
-### 13.2 IAM role so the server can write to S3 without keys
-IAM → Roles → Create role → *AWS service: EC2* → create an inline policy:
 ```json
-{ "Version": "2012-10-17",
-  "Statement": [{ "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"],
-                  "Resource": "arn:aws:s3:::hiremind-resumes-<yourname>/*" }] }
-```
-Name it `hiremind-ec2-role`.
-
-### 13.3 Launch the EC2 instance
-EC2 → Launch instance:
-- AMI: **Ubuntu 24.04**; type: **t3.medium**; storage: **30 GB**
-- Key pair: create one, download the `.pem`
-- Security group: allow **SSH 22 from My IP**, **HTTP 80** and **HTTPS 443 from anywhere**
-  (and temporarily **8000** to test, with `API_BIND=0.0.0.0` in `.env`)
-- Advanced → IAM instance profile: `hiremind-ec2-role`
-
-### 13.4 Set up the server
-```bash
-ssh -i hiremind.pem ubuntu@<EC2-PUBLIC-IP>
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker ubuntu && exit        # log out and back in
-ssh -i hiremind.pem ubuntu@<EC2-PUBLIC-IP>
-git clone https://github.com/LoneStar2050/hiremind.git && cd hiremind
-cp .env.example .env && nano .env             # add keys, S3_BUCKET=hiremind-resumes-<yourname>
-docker compose up -d --build                  # first build ~10 min
-curl localhost:8000/health
-```
-Open `http://<EC2-PUBLIC-IP>:8000` in your browser.
-
-### 13.5 Domain + HTTPS (recommended before sharing)
-Point a domain (or a free subdomain) at the EC2 IP, then install **Caddy** on the server; a two-line
-`Caddyfile` (`yourdomain.com` / `reverse_proxy localhost:8000`) gives you automatic HTTPS. Then close port 8000
-in the security group and remove `API_BIND` from `.env`.
-
-### 13.6 Accounts and limits before you share it
-People sign up with an email, a password and the invite code, and can only open their own account. Set these in `.env`,
-then run `docker compose up -d`:
-
-| Setting | What it does |
-|---|---|
-| `INVITE_CODE` | Needed to sign up. Empty means nobody can. Change it to stop new sign-ups; existing accounts still work |
-| `MAX_ACCOUNTS` | Most accounts that can exist (20) |
-| `AI_BUDGET_USD` | Most each person can spend on AI, in total (0.50). Checked before every call in `app/budget.py` |
-| `RATE_LIMIT`, `AI_RATE_LIMIT` | Requests per person |
-| `TRUST_PROXY_IP` | `true` only behind a tunnel (Cloudflare or Tailscale), so sign-in limits see each visitor's real address |
-| `API_BIND` | Port 8000 is only reachable from the same machine. `0.0.0.0` opens it to the network |
-
-The most AI can cost you is `MAX_ACCOUNTS` × `AI_BUDGET_USD`. The app can't check that two accounts belong to two
-different people, so set a spending limit with your AI provider too. If you change `PRIMARY_MODEL`, add its price to
-`PRICES` in `app/budget.py`.
-
-There are no password-reset emails. Look after accounts from the server instead:
-```bash
-docker compose exec api python -m scripts.accounts list                     # who has an account, and their AI spending
-docker compose exec api python -m scripts.accounts set-password EMAIL       # also for accounts made before passwords
-docker compose exec api python -m scripts.accounts reset-spending EMAIL
+{"query":"python backend intern bangalore","user_id":null,"grades":{"412":2,"97":1}}
 ```
 
----
+Run `python -m eval.run_search_eval run` to compare hybrid retrieval with and without reranking using Recall@10, MRR and nDCG@10.
 
-## 14. CI/CD with GitHub Actions
+**Answer quality.** Add test user IDs, job IDs and questions to [rag_questions.jsonl](eval/rag_questions.jsonl). Run `python -m eval.run_rag_eval` to assess faithfulness, relevance and citations. This uses the configured AI provider and can incur charges. Install `requirements-eval.txt` for optional RAGAS scoring.
 
-`.github/workflows/ci.yml` already: spins up Postgres + Redis, lints, runs pytest on every push/PR, and on
-`main` SSHes into EC2 to `git pull && docker compose up -d --build`.
+## Operations
 
-GitHub repo → **Settings → Secrets and variables → Actions** → add:
-- `EC2_HOST` = your EC2 public IP (or domain)
-- `EC2_USER` = `ubuntu`
-- `EC2_SSH_KEY` = the full contents of your `.pem` file
+The API binds to `127.0.0.1:8000` by default. For a shared deployment, place an HTTPS reverse proxy in front of it and keep PostgreSQL and Redis private. Set `TRUST_PROXY_IP=true` only when a trusted proxy controls the forwarded client address.
 
-Push a commit and watch the **Actions** tab. The SSH rule in step 13.3 allows only your IP; for Actions to
-connect you can open port 22 to all with key-only auth (the default on Ubuntu), or use AWS Systems Manager.
+The optional EC2 deployment runs after tests pass on a push to `main` when the GitHub Actions variable `DEPLOY_ENABLED` is `true`. Configure `EC2_HOST`, `EC2_USER` and `EC2_SSH_KEY` as repository secrets. The workflow expects Docker Compose and a configured checkout at `~/hiremind` on the server.
 
----
-
-## 15. Monitoring
-
-- **Logs:** `docker compose logs -f api worker` (every request is logged with a request id and latency).
-- **Uptime:** create a free monitor on UptimeRobot or Better Stack pointing at `https://yourdomain.com/health`
-  (it returns 503 if Postgres or Redis is down) and get email alerts.
-- **Backups:** `docker compose exec db pg_dump -U hiremind hiremind > backup.sql`, weekly, copied to S3.
-
----
-
-## 16. Getting real users
-
-Share it with classmates who are job hunting (placement WhatsApp groups, your department). Collect feedback
-with a simple form, fix what confuses people, and track how many students used it.
-
----
-
-## Suggested build order (≈4–5 weeks, learning as you go)
-
-| Week | Goal | Done when |
-|---|---|---|
-| 1 | Steps 1–6: run locally, read `models.py`, `hybrid.py`, `extraction.py` | You can search jobs with your own resume |
-| 2 | Agent + RAG: read `graph.py`, `tools.py`, `rag.py`; tweak prompts | Chat answers fit questions with citations |
-| 3 | Eval set (step 10), iterate on chunking / re-ranker, write `RESULTS.md` | You have before/after numbers |
-| 4 | Deploy (13–15), auth (13.6) | Public HTTPS URL, CI green |
-| 5 | Real users (16), train ranker (11) | Students using it; ranker trained on their clicks |
-
----
+To inspect accounts, run `docker compose exec api python -m scripts.accounts list`. The same script supports `set-password EMAIL` and `reset-spending EMAIL`.
 
 ## Troubleshooting
 
-| Problem | Fix |
-|---|---|
-| `ModuleNotFoundError: app` | Run commands from the project root folder, with `.venv` activated |
-| `connection refused` on 5432 / 6379 | `docker compose up -d db redis`; is Docker Desktop running? |
-| `type "vector" does not exist` | You're on a plain Postgres; use the `pgvector/pgvector` image and re-run `init_db` |
-| Celery does nothing on Windows | Add `--pool=solo` to the worker command |
-| `Set OPENAI_API_KEY or GOOGLE_API_KEY` | Fill `.env`, then restart uvicorn |
-| EC2 container keeps restarting | `docker compose logs api` — usually out of memory: use t3.medium or larger |
-| Scanned resume PDF rejected | It has no text layer; export the resume from Word/LaTeX as a normal PDF |
+| Symptom | What to check |
+| --- | --- |
+| The page is unavailable | Run `docker compose ps` and `docker compose logs --tail=80 api`. Model downloads can delay the first startup. |
+| Sign-up is disabled | Set `INVITE_CODE` in `.env`, then run `docker compose up -d` to apply the change. |
+| Search returns no jobs | Check `docker compose logs -f worker` for indexing progress or source errors. Try a broader query after the first refresh. |
+| Local Python cannot connect to PostgreSQL | Check that the database is healthy and the host URL uses port `5433`. |
+| Resume parsing fails | Use a PDF with selectable text and check the configured provider key and remaining AI allowance. |
+| Scheduled updates stop | Check both `worker` and `beat` in `docker compose ps`. Local schedules pause while the machine sleeps. |

@@ -220,3 +220,56 @@ def test_pdf_that_takes_too_long(client, person, monkeypatch):
     uid = person().json()["user_id"]
     r = client.post(f"/users/{uid}/resume", files={"file": ("cv.pdf", b"%PDF-1.4", "application/pdf")})
     assert r.status_code == 400
+
+
+def test_saving_a_school(client, person):
+    uid = person().json()["user_id"]
+    assert client.put(f"/users/{uid}/school", json={"name": " MIT Manipal ", "other_names": "MAHE"}).status_code == 200
+    profile = client.get(f"/users/{uid}/profile").json()
+    assert profile["school"] == {"name": "MIT Manipal", "other_names": "MAHE"} and profile["has_resume"] is False
+    client.put(f"/users/{uid}/school", json={"name": ""})
+    assert client.get(f"/users/{uid}/profile").json()["school"]["name"] == ""
+
+
+def test_internships_only_is_accepted(client, person):
+    uid = person().json()["user_id"]
+    r = client.get(f"/users/{uid}/jobs", params={"internships_only": True})
+    assert r.status_code == 200 and r.json()["query"] == "internship"
+
+
+def test_search_prefers_forms_that_list_the_school(client, person):
+    """Needs real rows: the school lists, what each form asks, and jobs to rank."""
+    from sqlalchemy import delete
+
+    from app.db import SessionLocal
+    from app.models import Job, JobForm, SchoolList
+    boards = {"testlisted": ["Manipal University", "Other"], "testunlisted": ["Aalto University", "Other"]}
+
+    async def add():
+        async with SessionLocal() as s:
+            for board, schools in boards.items():
+                s.add(SchoolList(board=board, schools=schools))
+                for n in range(1 if board == "testlisted" else 8):
+                    job = Job(source="greenhouse", source_id=f"{board}:{n}", title="Zymurgy Intern", company=board, url="https://x.example",
+                              location="Pune, India", description="Zymurgy work", content_hash="x", required_skills=["sql"],
+                              embedding=[0.1] * settings.embedding_dim)
+                    s.add(job)
+                    await s.flush()
+                    s.add(JobForm(job_id=job.id, asks="list", required=True))
+            await s.commit()
+
+    async def remove():
+        async with SessionLocal() as s:
+            await s.execute(delete(Job).where(Job.company.in_(boards)))
+            await s.execute(delete(SchoolList).where(SchoolList.board.in_(boards)))
+            await s.commit()
+    client.portal.call(add)
+    try:
+        uid = person().json()["user_id"]
+        client.put(f"/users/{uid}/school", json={"name": "Manipal Institute of Technology"})
+        for q in ("zymurgy", ""):
+            found = client.get(f"/users/{uid}/jobs", params={"q": q, "internships_only": True}).json()["results"]
+            assert found[0]["school"] == {"status": "listed", "pick": "Manipal University", "required": True}
+            assert found[1]["school"]["status"] == "not_listed" and found[1]["school"]["pick"] == "Other"
+    finally:
+        client.portal.call(remove)

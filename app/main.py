@@ -26,7 +26,9 @@ from app.llm import text_of
 from app.models import UserProfile
 from app.pdf_text import UnreadablePdf, pdf_to_text
 from app.protect import Protect
-from app.schemas import ApplicationIn, ApplyIn, ChatIn, EventIn, FitIn, SignInIn, SignUpIn
+from app.resume_editor import EditRequest, edit_resume
+from app.schemas import ApplicationIn, ApplyIn, ChatIn, EventIn, FitIn, SchoolIn, SignInIn, SignUpIn
+from app.schools import school_of
 from app.search.rerank import warm_up
 from app.storage import save_resume
 
@@ -235,6 +237,22 @@ async def me(request: Request, session: AsyncSession = Depends(get_session)):
             "ai_spent_usd": round(float(await budget.spent(session, user.id)), 4)}
 
 
+@app.post("/users/{user_id}/resume/edit", dependencies=[Depends(ai_limit)])
+async def draft_resume(user_id: uuid.UUID, body: EditRequest, session: AsyncSession = Depends(get_session)):
+    """Return a draft without writing to the uploaded file or search profile."""
+    profile = await session.get(UserProfile, user_id)
+    if not profile or not profile.resume_text:
+        raise HTTPException(400, "Upload a resume first.")
+    try:
+        result = await edit_resume(profile.resume_text, body.focus)
+    except BudgetExceeded:
+        raise
+    except Exception as exc:
+        log.warning("Resume editor failed (%s)", type(exc).__name__)
+        raise HTTPException(502, "Could not edit your resume. Please try again.") from exc
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/users/{user_id}/resume", dependencies=[Depends(ai_limit)])
 async def upload_resume(
     user_id: uuid.UUID,
@@ -290,7 +308,17 @@ async def get_profile(user_id: uuid.UUID, session: AsyncSession = Depends(get_se
         "years_experience": profile.years_experience,
         "parsed": profile.parsed,
         "preferences": profile.preferences,
+        "school": school_of(profile),
+        "has_resume": bool(profile.resume_text),
     }
+
+
+@app.put("/users/{user_id}/school")
+async def set_school(user_id: uuid.UUID, body: SchoolIn, session: AsyncSession = Depends(get_session)):
+    """The school to look for in application forms. An empty name turns the check off."""
+    school = {"school": body.name.strip(), "school_other_names": body.other_names.strip()}
+    await services.save_preferences(session, user_id, school)
+    return {"name": school["school"], "other_names": school["school_other_names"]}
 
 
 # ---------------- jobs ----------------
@@ -299,11 +327,12 @@ async def search(
     user_id: uuid.UUID,
     q: str = "",
     remote_only: bool = False,
+    internships_only: bool = False,
     limit: int = 20,
     session: AsyncSession = Depends(get_session),
 ):
     return await services.search_for_user(
-        session, user_id, q, min(limit, 50), remote_only
+        session, user_id, q, min(limit, 50), remote_only, internships_only=internships_only
     )
 
 

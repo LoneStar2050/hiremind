@@ -101,6 +101,24 @@ class Job(Base):
     )
 
 
+class SchoolList(Base):
+    """The schools a company's application forms offer (Greenhouse only)."""
+    __tablename__ = "school_lists"
+    board: Mapped[str] = mapped_column(String(100), primary_key=True)
+    schools: Mapped[list] = mapped_column(JSONB, default=list)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class JobForm(Base):
+    """What a job's application form asks about school."""
+    __tablename__ = "job_forms"
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    asks: Mapped[str] = mapped_column(String(10))  # list|text|no
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    options: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))  # only if this job has its own list
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Application(Base):
     __tablename__ = "applications"
     id: Mapped[int] = mapped_column(primary_key=True)

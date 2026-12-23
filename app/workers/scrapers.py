@@ -14,6 +14,7 @@ from html import unescape
 import httpx
 from bs4 import BeautifulSoup
 
+from app.search.intent import is_internship
 from app.workers import companies
 from app.workers.regions import locate, our_countries_first
 
@@ -110,6 +111,10 @@ async def _json(client: httpx.AsyncClient, url: str, **params):
     return r.json()
 
 
+def _wanted(board: str, title: str) -> bool:
+    return board not in companies.INTERNSHIPS_ONLY or is_internship(title)
+
+
 async def _all_boards(client, source: str, boards: dict[str, str], fetch) -> list[Posting]:
     """Read every company's board, a few at a time. One broken board must not lose the others."""
     limit = asyncio.Semaphore(4)
@@ -117,7 +122,7 @@ async def _all_boards(client, source: str, boards: dict[str, str], fetch) -> lis
     async def one(board: str, company: str) -> list[Posting]:
         async with limit:
             try:
-                return await fetch(client, board, company)
+                return [p for p in await fetch(client, board, company) if _wanted(board, p.title)]
             except Exception as e:  # noqa: BLE001
                 log.warning("%s board %s failed: %s: %s", source, board, type(e).__name__, e)
                 return []
@@ -180,8 +185,10 @@ async def ashby(client: httpx.AsyncClient) -> list[Posting]:
 async def smartrecruiters(client: httpx.AsyncClient) -> list[Posting]:
     async def fetch(client, board, company):
         base, found, offset = f"https://api.smartrecruiters.com/v1/companies/{board}/postings", [], 0
+        # Searching for "intern" keeps Bosch's 5,000 jobs to a few requests
+        search = {"q": "intern"} if board in companies.INTERNSHIPS_ONLY else {}
         while True:
-            page = await _json(client, base, limit=100, offset=offset)
+            page = await _json(client, base, limit=100, offset=offset, **search)
             found += page["content"]
             offset += 100
             if offset >= page["totalFound"] or not page["content"]:
@@ -190,7 +197,7 @@ async def smartrecruiters(client: httpx.AsyncClient) -> list[Posting]:
         for j in found:
             loc = j.get("location") or {}
             where = locate(loc.get("fullLocation") or f"{loc.get('city', '')}, {loc.get('country', '')}")
-            if not where:
+            if not where or not _wanted(board, j["name"]):
                 continue
             # The list has no descriptions, so each job we keep needs its own request
             sections = ((await _json(client, f"{base}/{j['id']}")).get("jobAd") or {}).get("sections") or {}

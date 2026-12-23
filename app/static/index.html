@@ -126,6 +126,7 @@
   .badge.remote { background: var(--good-soft); color: var(--good); }
   .badge.visa-some { background: var(--accent-soft); color: var(--accent); }
   .badge.visa-no { background: var(--bad-soft); color: var(--bad); }
+  .badge.school-no { background: var(--warn-soft); color: var(--warn); }
   .badge.status { background: var(--accent-soft); color: var(--accent); text-transform: capitalize; }
 
   .ring { --p: 0; --c: var(--accent); width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none;
@@ -199,6 +200,19 @@
   .toast { background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: var(--shadow-lg); animation: up .2s ease; }
   .toast.error { background: var(--bad); color: #fff; }
   @keyframes up { from { opacity: 0; transform: translateY(8px); } }
+  #editor { width: min(1060px,96vw); border: 1px solid var(--line); border-radius: 16px; padding: 22px; color: var(--ink); }
+  #editor::backdrop { background: rgb(0 0 0 / 55%); }
+  #editor .row-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px; }
+  #comparison { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:14px; margin:14px 0; }
+  #comparison textarea { margin-top:6px; height:43vh; resize:vertical; font:14px/1.5 system-ui; }
+  #originalText { background:var(--surface-2); }
+  #printResume { display:none; }
+  @media print {
+    body.printing > :not(#printResume) { display:none !important; }
+    body.printing { background:white; }
+    body.printing #printResume { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font:11pt/1.4 Arial,sans-serif; color:black; }
+    #printResume::first-line { font-size:16pt; font-weight:bold; }
+  }
 </style>
 </head>
 <body>
@@ -254,7 +268,18 @@
           <span class="btn" id="uploadBtn">Upload resume</span>
           <div class="muted small">or drop a PDF here, up to 5 MB</div>
         </label>
+        <button id="editResume" class="btn hidden" style="margin-top:12px;width:100%" onclick="$('editor').showModal()">Edit resume with AI</button>
         <div id="profile" class="small" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><h2>Your school</h2></div>
+        <form onsubmit="event.preventDefault(); saveSchool()">
+          <input id="school" class="input" maxlength="200" aria-label="Your school" placeholder="e.g. Manipal Institute of Technology">
+          <input id="schoolOther" class="input" maxlength="500" style="margin-top:8px" aria-label="Other names for your school" placeholder="Other names it goes by, separated by commas">
+          <div class="muted small" style="margin:8px 0">See whether application forms have it in their list. Works for companies that use Greenhouse.</div>
+          <button class="btn soft sm" type="submit">Save</button>
+        </form>
       </div>
 
       <div class="card">
@@ -271,6 +296,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <input id="q" class="input" placeholder="Role, skill or company — leave empty for recommendations">
           </div>
+          <label class="toggle"><input type="checkbox" id="internships"> Internships only</label>
           <label class="toggle"><input type="checkbox" id="remote"> Remote only</label>
           <button class="btn" type="submit">Search</button>
         </form>
@@ -318,6 +344,27 @@
 
 <div class="toasts" id="toasts"></div>
 
+<dialog id="editor" aria-labelledby="editorTitle">
+  <div class="card-title"><h2 id="editorTitle">Edit resume with AI</h2>
+    <button class="btn ghost sm" onclick="$('editor').close()">Close</button></div>
+  <p class="small">Create a separate text draft from your uploaded PDF. Your original stays unchanged. The AI reviews up to the first 11,400 characters. PDF formatting is not preserved.</p>
+  <label for="editFocus"><b>What should change?</b> (optional)</label>
+  <textarea id="editFocus" class="input" rows="2" maxlength="500" placeholder="Make my project bullets more concise and emphasize backend development."></textarea>
+  <div class="row-actions"><button id="generateDraft" class="btn" onclick="generateDraft()">Create AI draft</button>
+    <span id="editStatus" role="status" class="small"></span></div>
+  <div id="reviewDraft" class="hidden">
+    <div id="comparison">
+      <label>Original text<textarea class="input" readonly id="originalText"></textarea></label>
+      <label>Edited draft<textarea class="input" id="draftText"></textarea></label>
+    </div>
+    <div class="small muted">Check the facts and edit the draft directly. Download it before reloading the page or uploading another resume.</div>
+    <div class="row-actions">
+      <button class="btn" onclick="exportDraft(true)">Print / Save PDF</button>
+      <button class="btn ghost" onclick="exportDraft(false)">Download text</button>
+    </div>
+  </div>
+</dialog>
+<div id="printResume"></div>
 <script>
 let userId = null, userEmail = "", lastSearchId = null, currentJob = null, jobsById = {}, hasResume = false, tailorFor = null;
 let signingUp = false;
@@ -403,7 +450,10 @@ async function start() {
 async function loadProfile() {
   try {
     const p = await api(`/users/${userId}/profile`);
+    $("school").value = p.school.name; $("schoolOther").value = p.school.other_names;
+    if (!p.has_resume) throw new Error("no resume yet");
     hasResume = true;
+    $("editResume").classList.remove("hidden");
     $("resumeStatus").textContent = "Uploaded"; $("resumeStatus").className = "badge remote";
     $("uploadBtn").textContent = "Replace resume";
     const parsed = p.parsed || {};
@@ -413,6 +463,7 @@ async function loadProfile() {
       <div class="chips">${chips(p.skills, "")}</div>`;
   } catch (e) {
     hasResume = false;
+    $("editResume").classList.add("hidden");
     $("resumeStatus").textContent = "Missing"; $("resumeStatus").className = "badge";
     $("uploadBtn").textContent = "Upload resume";
     $("profile").innerHTML = `<div class="callout">Upload your resume to get personalised matches and AI tailoring.</div>`;
@@ -425,9 +476,66 @@ async function upload(file) {
   $("uploadBtn").innerHTML = `<span class="spinner"></span> Reading your resume…`; drop.classList.add("busy");
   try {
     await api(`/users/${userId}/resume`, { method: "POST", body: fd });
+    resumeVersion++;
+    $("reviewDraft").classList.add("hidden");
+    $("draftText").value = $("originalText").value = $("editFocus").value = $("editStatus").textContent = "";
+    $("generateDraft").textContent = "Create AI draft";
     toast("Resume uploaded"); await loadProfile(); search(); loadCredit();
   } catch (e) { toast("Upload failed: " + e.message, "error"); await loadProfile(); }
   finally { drop.classList.remove("busy"); $("resume").value = ""; } // reset, so the same file can be picked again
+}
+let resumeVersion = 0;
+async function generateDraft() {
+  const button = $("generateDraft"), status = $("editStatus"), draft = $("draftText");
+  if (button.disabled || drop.classList.contains("busy")) return;
+  if (!$("reviewDraft").classList.contains("hidden") && !confirm("Replace your current draft with a new version from the original PDF?")) return;
+  const version = resumeVersion;
+  button.disabled = draft.readOnly = true;
+  status.textContent = "Editing your resume…";
+  try {
+    const result = await api(`/users/${userId}/resume/edit`, {
+      method: "POST", body: JSON.stringify({focus: $("editFocus").value.trim()})
+    });
+    if (version !== resumeVersion) return;
+    $("originalText").value = result.original;
+    draft.value = result.draft;
+    $("reviewDraft").classList.remove("hidden");
+    status.textContent = result.count ? `Applied ${result.count} edit${result.count === 1 ? "" : "s"}. Review before exporting.` : "No edits could be applied confidently. You can edit the text below.";
+    button.textContent = "Regenerate from original";
+  } catch (err) {
+    if (version === resumeVersion) status.textContent = err.message;
+  } finally {
+    button.disabled = draft.readOnly = false;
+    loadCredit();
+  }
+}
+function exportDraft(pdf) {
+  const text = $("draftText").value.trim();
+  if (!text) { $("editStatus").textContent = "Your draft is empty."; return; }
+  if (pdf) {
+    $("printResume").textContent = text;
+    document.body.classList.add("printing");
+    $("editor").close();
+    window.print();
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
+  link.download = "HireMind-resume.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+window.addEventListener("afterprint", () => {
+  if (!document.body.classList.contains("printing")) return;
+  document.body.classList.remove("printing");
+  $("printResume").textContent = "";
+  if (!$("editor").open) $("editor").showModal();
+});
+async function saveSchool() {
+  try {
+    const s = await api(`/users/${userId}/school`, { method: "PUT", body: JSON.stringify({ name: $("school").value, other_names: $("schoolOther").value }) });
+    toast(s.name ? "School saved" : "School check turned off"); search();
+  } catch (e) { toast("Couldn't save: " + e.message, "error"); }
 }
 $("resume").addEventListener("change", e => upload(e.target.files[0]));
 const drop = $("drop");
@@ -436,6 +544,9 @@ const drop = $("drop");
 drop.addEventListener("drop", e => upload(e.dataTransfer.files[0]));
 
 // ---------- search ----------
+// On until they turn it off; the choice is remembered in this browser
+try { $("internships").checked = localStorage.getItem("internships") !== "off"; } catch (e) { $("internships").checked = true; }
+$("internships").addEventListener("change", e => { try { localStorage.setItem("internships", e.target.checked ? "on" : "off"); } catch (err) {} search(); });
 async function search() {
   const qRaw = $("q").value.trim();
   const remote = $("remote").checked;
@@ -443,7 +554,7 @@ async function search() {
   $("resultsMeta").textContent = "";
   $("results").innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
   try {
-    const res = await api(`/users/${userId}/jobs?q=${encodeURIComponent(qRaw)}&remote_only=${remote}`);
+    const res = await api(`/users/${userId}/jobs?q=${encodeURIComponent(qRaw)}&remote_only=${remote}&internships_only=${$("internships").checked}`);
     lastSearchId = res.search_id;
     if (!res.results.length) {
       $("results").innerHTML = `<div class="card empty"><div class="big">🔎</div>${esc(res.message || "No matches. Try a broader search.")}</div>`;
@@ -459,6 +570,22 @@ async function search() {
 // What the post says about visas; nothing when it doesn't say
 const VISA = { yes: ["remote", "Visa sponsorship"], some: ["visa-some", "Visa: some cases"], no: ["visa-no", "No visa sponsorship"] };
 function visaBadge(j) { const v = VISA[j.visa]; return v ? ` <span class="badge ${v[0]}" title="Based on the wording of the job post. Check with the employer.">${v[1]}</span>` : ""; }
+// Whether their school is in the list on the application form; nothing when the job's source doesn't say
+function schoolText(s) {
+  const pick = s.pick ? `Pick “${s.pick}”` : "";
+  return {
+    listed: `Your school is in this form's list. ${pick}.`,
+    not_listed: "Your school isn't in this form's list. " + (pick ? pick + "." : s.others ? "Pick the closest “Other” option." : "There's no “Other” option either, so check the form.")
+      + (s.required ? "" : " You can also leave it empty."),
+    type_it: "This form lets you type your school's name yourself.",
+    not_asked: "This form doesn't ask for your school.",
+  }[s.status];
+}
+function schoolBadge(j) {
+  const s = j.school; if (!s) return "";
+  const [cls, label] = { listed: ["remote", `🎓 Listed: ${s.pick}`], not_listed: ["school-no", "🎓 School not listed"], type_it: ["", "🎓 Type your school"], not_asked: ["", "School not asked"] }[s.status];
+  return ` <span class="badge ${cls}" title="${esc(schoolText(s))}">${esc(label)}</span>`;
+}
 // Some job boards let us show their listings only if we credit and link to them
 function viaLink(j) { const u = safeUrl(j.url); return j.via && u ? ` <a class="small" href="${esc(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">via ${esc(j.via)}</a>` : ""; }
 function jobCard(j) {
@@ -467,7 +594,7 @@ function jobCard(j) {
   <article class="card job" onclick="openJob(${j.job_id}, 'details')">
     <div>
       <h3>${esc(j.title)}</h3>
-      <div class="meta">${esc(j.company || "Unknown company")}${j.location ? `<span class="dot"></span>${esc(j.location)}` : ""}
+      <div class="meta">${esc(j.company || "Unknown company")}${schoolBadge(j)}${j.location ? `<span class="dot"></span>${esc(j.location)}` : ""}
         ${j.remote ? '<span class="badge remote">Remote</span>' : ""}${visaBadge(j)}${viaLink(j)}</div>
       ${j.snippet ? `<div class="snippet">${esc(j.snippet)}</div>` : ""}
       <div class="chips">${chips(j.matched_skills, "good")}${chips(j.missing_skills, "bad")}</div>
@@ -526,7 +653,7 @@ function renderDrawerHead(j) {
   $("drawerHead").innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
       <div>
-        <div class="muted small">${esc(j.company || "")}${j.location ? " · " + esc(j.location) : ""}${j.remote ? ' · <span class="badge remote">Remote</span>' : ""}${visaBadge(j)}${viaLink(j)}</div>
+        <div class="muted small">${esc(j.company || "")}${schoolBadge(j)}${j.location ? " · " + esc(j.location) : ""}${j.remote ? ' · <span class="badge remote">Remote</span>' : ""}${visaBadge(j)}${viaLink(j)}</div>
         <h2>${esc(j.title)}</h2>
         ${status ? `<span class="badge status">${esc(status)}</span>` : ""}
       </div>
@@ -548,6 +675,7 @@ function renderDetails(d) {
     <div class="score-row">${ring(p, "lg")}<div><b>Skill match</b><div class="muted small">${(d.matched || []).length} of ${(d.matched || []).length + (d.missing || []).length} listed skills found on your resume</div></div></div>
     ${(d.matched || []).length ? `<div class="section-label">You have</div><div class="chips">${chips(d.matched, "good")}</div>` : ""}
     ${(d.missing || []).length ? `<div class="section-label">Missing from your resume</div><div class="chips">${chips(d.missing, "bad")}</div>` : ""}
+    ${d.school ? `<div class="section-label">Your school on the application form</div><div>${esc(schoolText(d.school))}</div>` : ""}
     <div class="section-label">Description</div>
     <div class="desc">${esc(d.description || "No description provided.")}</div>`;
 }

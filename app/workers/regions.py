@@ -76,7 +76,10 @@ def locate(location: str | None) -> str | None:
         country = _country(part)
         if country is None:
             continue
-        if not _EXPLICIT[country].search(part) and (_ELSEWHERE.search(part) or _ELSEWHERE_CODE.search(part)):
+        named = re.search(rf"(?<!\w){re.escape(country)}(?!\w)", part, re.IGNORECASE)
+        if not named and _ELSEWHERE.search(part):  # "Plymouth, IN, United States" is Indiana, not India
+            continue
+        if not _EXPLICIT[country].search(part) and _ELSEWHERE_CODE.search(part):
             continue
         label = _tidy(part, country)
         if label not in kept:

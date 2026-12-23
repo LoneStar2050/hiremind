@@ -156,6 +156,13 @@ def _skill_filter(canonical: str, typed: str):
     return or_(listed, Job.tsv.op("@@")(func.phraseto_tsquery("english", typed)))
 
 
+_INTERNSHIP = re.compile(re.sub(r"\\[mM]", r"\\b", INTERN_TITLE), re.IGNORECASE)
+
+
+def is_internship(title: str) -> bool:
+    return bool(_INTERNSHIP.search(title))
+
+
 def is_entry_level(title: str) -> bool:
     return bool(ENTRY_TITLE.search(title)) and not _NOT_ENTRY.search(title)
 

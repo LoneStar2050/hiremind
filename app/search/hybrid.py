@@ -104,12 +104,21 @@ class SearchOutcome:
     dropped: list[str]  # requirements no job could meet, so they were ignored
 
 
+async def with_preferred(session: AsyncSession, found: list[Candidate], query: str, remote_only: bool, filters,
+                         prefer) -> list[Candidate]:
+    extra = await hybrid_search(session, query, top_n=5, remote_only=remote_only, extra_filters=[*filters, prefer])
+    have = {c.job.id for c in found}
+    return found + [c for c in extra if c.job.id not in have]
+
+
 async def find_jobs(session: AsyncSession, query: str, top_n: int = settings.rerank_candidates,
-                    remote_only: bool = False, place: str = "", visa: bool = False) -> SearchOutcome:
+                    remote_only: bool = False, place: str = "", visa: bool = False,
+                    always=(), prefer=None) -> SearchOutcome:
     """Hybrid search that respects level, place, remote and skills mentioned in the query.
     If nothing matches, requirements are dropped one at a time, least important first, and reported.
     place: a cleaned place name that also appears in the query. visa: only jobs that offer sponsorship, even if
-    the query doesn't say so."""
+    the query doesn't say so. always: filters that are never dropped.
+    prefer: a filter for jobs worth adding a few of, even if others match better. They must meet everything else."""
     places = await known_places(session)
     if place:  # certainly a place, even if no job is there
         places = {**places, place: len(places) + 1}
@@ -119,14 +128,16 @@ async def find_jobs(session: AsyncSession, query: str, top_n: int = settings.rer
     dropped: list[str] = []
     while True:
         found = await hybrid_search(session, intent.text, top_n=top_n, remote_only=remote_only,
-                                    extra_filters=filters.values())
+                                    extra_filters=[*always, *filters.values()])
         if intent.level == "junior" and "junior level" in filters:
             # Few titles say "junior" or "graduate", so fetch those separately or they can miss the cut
             entry = await hybrid_search(session, intent.text, top_n=top_n, remote_only=remote_only, extra_filters=[
-                *filters.values(), Job.title.op("~*")(ENTRY_TITLE.pattern.replace(r"\b", r"\y"))])
+                *always, *filters.values(), Job.title.op("~*")(ENTRY_TITLE.pattern.replace(r"\b", r"\y"))])
             entry = [c for c in entry if is_entry_level(c.job.title)]
             first = {c.job.id for c in entry}
             found = entry + [c for c in found if c.job.id not in first]
+        if found and prefer is not None:
+            found = await with_preferred(session, found, intent.text, remote_only, [*always, *filters.values()], prefer)
         if found or not filters:
             return SearchOutcome(found, intent, dropped)
         name, _ = filters.popitem()  # build_filters puts the least important last
