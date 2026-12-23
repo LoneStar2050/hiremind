@@ -92,7 +92,7 @@ async def expire_jobs(session, stats: Counter) -> None:
     stats["deleted"] += res.rowcount or 0
 
 
-async def refresh_jobs() -> dict:
+async def refresh_jobs(*, only_if_stale: bool = False) -> dict:
     """Run one refresh, or skip if another is already running.
 
     Redis redelivers a task that isn't acknowledged within an hour (e.g. the machine slept), so two copies
@@ -107,6 +107,11 @@ async def refresh_jobs() -> dict:
                 log.info("refresh skipped: another refresh is already running")
                 return {"status": "skipped", "reason": "another refresh is already running"}
             try:
+                if only_if_stale:
+                    cutoff = func.now() - timedelta(hours=6)
+                    recent = exists().where(Job.is_active.is_(True), Job.last_seen_at > cutoff)
+                    if await conn.scalar(select(recent)):
+                        return {"status": "skipped", "reason": "index is current"}
                 return await _refresh(Session)
             finally:
                 await conn.execute(select(func.pg_advisory_unlock(REFRESH_LOCK_ID)))

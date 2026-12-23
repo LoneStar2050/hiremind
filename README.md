@@ -100,6 +100,14 @@ python -m scripts.init_db          # prints "Database ready."
 
 ---
 
+### Run the full stack automatically
+
+After configuring `.env`, run `docker compose up -d --build` instead of starting the processes in steps 5–7.
+Open http://localhost:8000 once the API is healthy. The worker checks the index on startup and queues
+a refresh if no active job has been seen in six hours. Initial indexing can take 10–20 minutes.
+Follow progress with `docker compose logs -f worker`. Keep Docker running for six-hour refreshes
+and nightly training at 03:30 IST. To stop the stack, run `docker compose down`.
+
 ## 5. Load real jobs into the index
 
 ```bash
@@ -286,7 +294,6 @@ ssh -i hiremind.pem ubuntu@<EC2-PUBLIC-IP>
 git clone https://github.com/LoneStar2050/hiremind.git && cd hiremind
 cp .env.example .env && nano .env             # add keys, S3_BUCKET=hiremind-resumes-<yourname>
 docker compose up -d --build                  # first build ~10 min
-docker compose exec api python -m scripts.refresh_now
 curl localhost:8000/health
 ```
 Open `http://<EC2-PUBLIC-IP>:8000` in your browser.

@@ -6,20 +6,14 @@
 <title>HireMind</title>
 <style>
   :root {
-    --bg: #f5f6fa; --surface: #ffffff; --surface-2: #f0f2f7; --ink: #151821; --ink-2: #444a5a; --muted: #7a8193;
-    --line: #e3e6ee; --accent: #4f46e5; --accent-ink: #ffffff; --accent-soft: #eef0ff;
-    --good: #0f8a5f; --good-soft: #e5f6ee; --warn: #b4540a; --warn-soft: #fdf0e3; --bad: #c2334a; --bad-soft: #fdecef;
-    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
-    --shadow-lg: 0 12px 40px rgba(16,24,40,.18);
+    --bg: #f5f5f5; --surface: #fff; --surface-2: #f2f2f2; --ink: #101010; --ink-2: #393939; --muted: #646464;
+    --line: #dcdcdc; --accent: #080808; --accent-ink: #fff; --accent-soft: #e8e8e8;
+    --good: #fff; --good-soft: #171717; --warn: #545454; --warn-soft: #eee; --bad: #171717; --bad-soft: #fff;
+    --radius: 12px; --shadow: 0 2px 6px rgb(0 0 0 / 4%); --shadow-lg: 0 16px 48px rgb(0 0 0 / 18%);
+    accent-color: var(--accent);
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1117; --surface: #171a23; --surface-2: #1f2330; --ink: #eceef4; --ink-2: #c3c7d4; --muted: #8b91a3;
-      --line: #2a2f3d; --accent: #8b85ff; --accent-ink: #0f1117; --accent-soft: #24224a;
-      --good: #4fd1a1; --good-soft: #15302a; --warn: #f2a65a; --warn-soft: #3a2a18; --bad: #ff7a8e; --bad-soft: #3a1c23;
-      --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-lg: 0 12px 40px rgba(0,0,0,.6);
-    }
-  }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .chip.bad, .badge.visa-no, .badge.school-no { border: 1px dashed currentColor; }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body { font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -50,7 +44,11 @@
   header.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 24px;
                background: color-mix(in srgb, var(--surface) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -.01em; }
-  .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #6d5dfc, #22b8cf); display: grid; place-items: center; color: #fff; font-size: 15px; }
+  .logo { width: 40px; height: 40px; fill: currentColor; flex: none; }
+  header.top { background: #090909; color: white; }
+  header.top .muted { color: #ccc; }
+  header.top .btn.ghost { color: white; border-color: #666; }
+  header.top .btn.ghost:hover { background: #333; }
   header .spacer { flex: 1; }
   .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; padding: 20px 24px 100px; max-width: 1280px; margin: 0 auto; }
   @media (max-width: 960px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
@@ -60,16 +58,33 @@
   .card-title h2 { font-size: 15px; }
 
   /* ---------- login ---------- */
-  .hero { max-width: 460px; margin: 10vh auto; padding: 0 16px; text-align: center; }
-  .hero h1 { font-size: 34px; letter-spacing: -.02em; margin: 18px 0 8px; }
-  .hero p { color: var(--ink-2); margin: 0 0 24px; }
-  .hero .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 26px; margin: 0 auto; }
-  .hero form { display: flex; flex-direction: column; gap: 10px; max-width: 340px; margin: 0 auto; }
-  .hero form .btn { justify-content: center; }
-  .hero form .callout { text-align: left; }
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 28px; text-align: left; }
-  .features div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 13px; color: var(--ink-2); }
-  .features b { display: block; color: var(--ink); margin-bottom: 2px; }
+  .hero { min-height: 100svh; display: grid; grid-template-columns: 1fr 1fr; background: white; }
+  .cover { background: #080808; color: white; padding: clamp(28px,5vw,88px); display: flex; flex-direction: column; }
+  .cover .brand { font-size: 26px; letter-spacing: -.055em; }
+  .cover .logo { width: min(100%,48vh); height: auto; margin: auto; }
+  .cover h1 { font: 500 clamp(42px,5vw,90px)/1.02 Georgia,serif; letter-spacing: -.055em; }
+  .cover em { color: #ccc; }
+  .signin { width: min(80%,390px); margin: auto; padding: 48px 0; display: grid; gap: 14px; }
+  .signin h2 { font-size: 34px; letter-spacing: -.045em; }
+  .signin p { color: var(--muted); margin: 0 0 14px; }
+  .signin label { font-size: 13px; font-weight: 600; }
+  .signin .input { border-radius: 7px; padding: 13px; margin-top: -7px; font-size: 16px; border-color: #bbb; }
+  .signin .btn { border-radius: 7px; padding: 13px; }
+  #loginBtn { margin-top: 8px; }
+  #loginBtn:hover { background: #303030; }
+  #modeBtn { border: none; text-decoration: underline; text-underline-offset: 4px; white-space: normal; }
+  @media (max-width: 760px) {
+    header.top { flex-wrap: wrap; gap: 8px; padding: 10px 16px; }
+    header.top .muted { overflow-wrap: anywhere; }
+    .signin > * { min-width: 0; }
+    .hero { display: block; }
+    .cover { position: relative; padding: 24px; }
+    .cover .brand { font-size: 20px; }
+    .cover .logo { width: 33%; max-height: 145px; position: absolute; right: 4%; bottom: 12px; }
+    .cover h1 { margin-top: 32px; font-size: clamp(32px,8vw,48px); }
+    .signin { width: min(100% - 48px,390px); padding: 32px 0; }
+    .signin h2 { font-size: 28px; }
+  }
 
   /* ---------- resume ---------- */
   .drop { display: block; position: relative; border: 1.5px dashed var(--muted); border-radius: 12px; padding: 18px; text-align: center; cursor: pointer; transition: .15s; background: var(--surface-2); }
@@ -131,7 +146,7 @@
   .app-row .c { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ---------- drawer ---------- */
-  .scrim { position: fixed; inset: 0; background: rgba(10,12,20,.45); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
   .scrim.open { opacity: 1; pointer-events: auto; }
   .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: var(--bg); z-index: 50; box-shadow: var(--shadow-lg);
             transform: translateX(100%); transition: transform .25s ease; display: flex; flex-direction: column; }
@@ -151,7 +166,7 @@
   .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .list li { padding: 10px 12px 10px 36px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); position: relative; font-size: 14px; }
   .list li::before { position: absolute; left: 12px; top: 10px; font-weight: 700; }
-  .list.good li::before { content: "✓"; color: var(--good); }
+  .list.good li::before { content: "✓"; color: var(--ink); }
   .list.bad li::before { content: "!"; color: var(--warn); }
   .list.tip li::before { content: "→"; color: var(--accent); }
   .rewrite { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
@@ -187,14 +202,28 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="stallion" viewBox="0 0 320 300">
+    <path fill-rule="evenodd" d="M28 273Q93 241 115 172Q125 136 165 113Q142 144 166 169Q142 203 155 266Q105 247 28 273Z
+      M41 228Q81 198 94 151Q110 94 174 82Q96 82 42 147Q87 62 174 57L150 26Q180 30 201 49L222 16Q225 42 218 58L244 79L251 107L294 170Q301 182 286 194L273 201Q261 208 250 197L239 180L207 165Q183 171 171 154Q154 130 190 102Q131 111 111 161Q90 210 41 228Z
+      M218 95L238 99Q232 111 218 95Z M271 173Q275 160 285 177Z M253 186L273 194Q259 196 253 186Z
+      M12 195Q53 176 68 143L101 113Q80 178 12 195Z M65 91Q102 36 158 48Q108 53 65 91Z"/>
+  </symbol>
+</svg>
 
 <!-- ================= LOGIN ================= -->
 <section id="login" class="hero hidden">
-  <div class="logo">✦</div>
-  <h1>Find jobs that fit you.</h1>
-  <p>Upload your resume, get ranked live job matches, and let AI tailor your resume to each role before you apply.</p>
+  <div class="cover">
+    <div class="brand">HireMind</div>
+    <svg class="logo" viewBox="0 0 320 300" aria-hidden="true"><use href="#stallion"/></svg>
+    <h1>Find jobs<br><em>that fit you.</em></h1>
+  </div>
   <form class="signin" onsubmit="event.preventDefault(); login()">
+    <h2 id="authTitle">Sign in</h2>
+    <p>Match your resume to live jobs, tailor it for each role and track your applications.</p>
+    <label for="email">Email</label>
     <input id="email" class="input" type="email" placeholder="you@college.edu" aria-label="Email" autocomplete="username" required>
+    <label for="password">Password</label>
     <input id="password" class="input" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
     <input id="invite" class="input hidden" placeholder="Invite code" aria-label="Invite code" autocomplete="off">
     <button class="btn" type="submit" id="loginBtn">Sign in</button>
@@ -202,17 +231,12 @@
     <button class="btn ghost sm" type="button" id="modeBtn" onclick="setSignUp(!signingUp)">New here? Create an account</button>
     <div id="signupNote" class="muted small hidden">Your resume is stored on this site's server, and its text is sent to OpenAI to read and tailor it.</div>
   </form>
-  <div class="features">
-    <div><b>Smart matching</b>Hybrid search ranked to your skills.</div>
-    <div><b>AI resume coach</b>Tailored rewrites for every job.</div>
-    <div><b>Apply & track</b>One click to the listing, tracked.</div>
-  </div>
 </section>
 
 <!-- ================= APP ================= -->
 <div id="app" class="hidden">
   <header class="top">
-    <div class="brand"><div class="logo">✦</div>HireMind</div>
+    <div class="brand"><svg class="logo" viewBox="0 0 320 300" aria-hidden="true"><use href="#stallion"/></svg>HireMind</div>
     <div class="spacer"></div>
     <span class="muted small" id="credit"></span>
     <span class="muted small" id="who"></span>
@@ -319,7 +343,7 @@ function toast(text, kind = "") {
   $("toasts").appendChild(t); setTimeout(() => t.remove(), 3500);
 }
 function coverage(j) { const m = (j.matched_skills || j.matched || []).length, x = (j.missing_skills || j.missing || []).length; return m + x ? Math.round(100 * m / (m + x)) : null; }
-function ringColor(p) { return p >= 70 ? "var(--good)" : p >= 40 ? "var(--accent)" : "var(--warn)"; }
+function ringColor(p) { return p >= 70 ? "var(--ink)" : p >= 40 ? "#444" : "var(--warn)"; }
 function ring(p, cls = "") {
   if (p == null) return `<div class="ring ${cls}" title="No skill data"><span class="muted">—</span></div>`;
   return `<div class="ring ${cls}" style="--p:${p};--c:${ringColor(p)}" title="Skill match"><span>${p}%</span></div>`;
@@ -350,6 +374,7 @@ async function login() {
 }
 function setSignUp(on) {
   signingUp = on;
+  $("authTitle").textContent = on ? "Create an account" : "Sign in";
   $("invite").classList.toggle("hidden", !on); $("invite").required = on;
   $("signupNote").classList.toggle("hidden", !on); $("loginError").classList.add("hidden");
   $("password").autocomplete = on ? "new-password" : "current-password";
